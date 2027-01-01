@@ -1,25 +1,8 @@
 
 # SmartTimetable
 
-Application web de gestion des emplois du temps scolaires. SmartTimetable permet de centraliser la gestion des classes, des matières, des salles et des emplois du temps.
-
-Projet réalisé dans le cadre du module **DevOps**, thème 11, année universitaire 2026/2027.
-
-## 1. Objectifs du projet
-
-L'objectif est de faciliter l'organisation des établissements scolaires grâce à une application web permettant de gérer les ressources nécessaires à la planification des emplois du temps.
-
-## 2. Technologies utilisées
-
-- **Frontend :** React, Vite
-- **Backend :** Node.js, Express
-- **Base de données :** PostgreSQL 17
-- **Conteneurisation :** Docker, Docker Compose
-- **CI/CD :** GitHub Actions
-- **Publication des images :** Docker Hub
-- **Gestion du code source :** Git et GitHub
-
-## 3. Architecture du projet
+Application web intelligente de gestion et de génération
+automatique des emplois du temps scolaires.
 
 ```text
 SmartTimetable/
@@ -39,7 +22,9 @@ SmartTimetable/
 └── README.md
 ```
 
-## 4. Architecture Docker
+Faciliter la gestion des établissements scolaires en permettant
+la gestion des classes, enseignants, matières, salles et emplois
+du temps hebdomadaires.
 
 L'application est composée de trois services :
 
@@ -176,20 +161,25 @@ Les images publiées sont :
 
 ## 11. Arrêter l'application
 
-Pour arrêter les conteneurs sans supprimer les données :
+- client/: application frontend
+- server/: API backend
+- database/: schéma et migrations SQL
+- tests/: tests automatisés
+- .github/workflows/: pipelines CI/CD
 
 ```powershell
 docker compose down
 ```
 
-Le volume PostgreSQL est conservé pour les prochains démarrages.
+Les instructions d'installation et de lancement seront
+complétées au fur et à mesure du développement.
 
-## 12. Équipe
+## Équipe
 
-Projet réalisé par une équipe de cinq étudiants :
+Projet réalisé par une équipe de 5 étudiants dans le cadre
+du module DevOps, année universitaire 2026/2027.
 
-**Les Masters**
 
-Module : DevOps
+## Thème
+
 Thème 11 : Gestion des emplois du temps d'une école.
-Année universitaire : 2026/2027.
