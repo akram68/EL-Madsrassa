@@ -1,12 +1,12 @@
 # SmartTimetable
 
-Application web intelligente de gestion et de génération
+Application web intelligente de gestion et de gÃ©nÃ©ration
 automatique des emplois du temps scolaires.
 
 ## Objectif
 
-Faciliter la gestion des établissements scolaires en permettant
-la gestion des classes, enseignants, matières, salles et emplois
+Faciliter la gestion des Ã©tablissements scolaires en permettant
+la gestion des classes, enseignants, matiÃ¨res, salles et emplois
 du temps hebdomadaires.
 
 ## Technologies
@@ -23,20 +23,21 @@ du temps hebdomadaires.
 
 - client/: application frontend
 - server/: API backend
-- database/: schéma et migrations SQL
-- tests/: tests automatisés
+- database/: schÃ©ma et migrations SQL
+- tests/: tests automatisÃ©s
 - .github/workflows/: pipelines CI/CD
 
 ## Installation
 
 Les instructions d'installation et de lancement seront
-complétées au fur et à mesure du développement.
+complÃ©tÃ©es au fur et Ã  mesure du dÃ©veloppement.
 
-## Équipe
+## Ã‰quipe
 
-Projet réalisé par une équipe de 4 étudiants dans le cadre
-du module DevOps, année universitaire 2026/2027.
+Projet rÃ©alisÃ© par une Ã©quipe de 5 Ã©tudiants dans le cadre
+du module DevOps, annÃ©e universitaire 2026/2027.
 
-## Thème
 
-Thème 11 : Gestion des emplois du temps d'une école.
+## ThÃ¨me
+
+ThÃ¨me 11 : Gestion des emplois du temps d'une Ã©cole.
