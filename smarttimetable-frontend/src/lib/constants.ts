@@ -1,12 +1,12 @@
 import type { DemiJournee, RoleUtilisateur, StatutRemplacement, StatutVersion, TypeSalle } from '@/types';
 
 export const ROLE_LABELS: Record<RoleUtilisateur, string> = {
-  administrateur: 'Administrateur', administration: 'Administration',
-  enseignant: 'Enseignant', eleve: 'Élève / Parent',
+  administrateur: 'Administrateur', administration: 'Administration', direction: 'Direction',
+  enseignant: 'Enseignant', eleve: 'Élève', parent: 'Parent',
 };
 export const HOME: Record<RoleUtilisateur, string> = {
-  administrateur: '/admin', administration: '/administration',
-  enseignant: '/enseignant', eleve: '/eleve',
+  administrateur: '/admin', administration: '/administration', direction: '/administration',
+  enseignant: '/enseignant', eleve: '/eleve', parent: '/parent',
 };
 export const TYPE_SALLE_LABELS: Record<TypeSalle, string> = {
   classe: 'Salle de classe', laboratoire: 'Laboratoire',

@@ -1,14 +1,37 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Loader2, Wand2 } from 'lucide-react';
+import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { z } from 'zod';
 import { useApi, useVersions } from '@/api/hooks';
 import { DataTable } from '@/components/DataTable';
 import { Confirm, Form, PageHeader } from '@/components/common';
-import { Badge, Button, Dialog } from '@/components/ui';
+import { Badge, Button, Card, Dialog } from '@/components/ui';
 import { VERSION_LABELS, VERSION_TONE } from '@/lib/constants';
 import { fmtDate } from '@/lib/utils';
 import type { Version } from '@/types';
+
+/** Temps de génération de chaque version : une barre rouge signale une régression de performance. */
+function TempsGeneration({ versions }: { versions: Version[] }) {
+  const mesures = versions.filter((v) => v.duree_generation_ms != null).sort((a, b) => a.numero - b.numero).slice(-20);
+  if (!mesures.length) return null;
+  const lentes = mesures.filter((v) => v.ralentissement);
+  return (
+    <Card className="mt-4">
+      <h2 className="font-semibold">Temps de génération par version</h2>
+      <p className="mb-2 text-sm text-muted">
+        {lentes.length ? `Ralentissement détecté : ${lentes.map((v) => `v${v.numero} (× ${v.ralentissement})`).join(', ')}.`
+          : 'Aucun ralentissement détecté. Une version deux fois plus lente que d’habitude, à nombre de cours égal, apparaît en rouge.'}
+      </p>
+      <ResponsiveContainer height={180}>
+        <BarChart data={mesures.map((v) => ({ nom: `v${v.numero}`, 'Durée (ms)': v.duree_generation_ms, lente: !!v.ralentissement }))}>
+          <XAxis dataKey="nom" /><YAxis unit=" ms" width={70} /><Tooltip />
+          <Bar dataKey="Durée (ms)" maxBarSize={48}>{mesures.map((v) => <Cell key={v.id} fill={v.ralentissement ? '#dc2626' : '#4f46e5'} />)}</Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </Card>
+  );
+}
 
 export default function Versions() {
   const { data, isLoading } = useVersions();
@@ -28,7 +51,7 @@ export default function Versions() {
           { header: 'Statut', value: (v) => VERSION_LABELS[v.statut], cell: (v) => <Badge tone={VERSION_TONE[v.statut]}>{VERSION_LABELS[v.statut]}</Badge> },
           { header: 'Score', value: (v) => v.score_qualite },
           { header: 'Mode', value: (v) => v.mode_creation },
-          { header: 'Génération', value: (v) => v.duree_generation_ms, cell: (v) => (v.duree_generation_ms == null ? '—' : `${v.duree_generation_ms} ms`) },
+          { header: 'Génération', value: (v) => v.duree_generation_ms, cell: (v) => (v.duree_generation_ms == null ? '—' : <>{v.duree_generation_ms} ms {v.ralentissement && <Badge tone="red">Lent × {v.ralentissement}</Badge>}</>) },
           { header: 'Date', value: (v) => v.created_at, cell: (v) => fmtDate(v.created_at) },
           { header: 'Actions', cell: (v) => (
             <div className="flex gap-1">
@@ -49,6 +72,7 @@ export default function Versions() {
             </div>
           ) },
         ]} />
+      {data && <TempsGeneration versions={data} />}
       <Dialog open={open} onOpenChange={setOpen} title="Nouvelle version" description="Crée un brouillon, vide ou généré par heuristique.">
         {api.isPending ? (
           <div className="flex flex-col items-center gap-3 py-8" role="status"><Loader2 size={40} className="animate-spin text-primary" />Génération en cours…</div>

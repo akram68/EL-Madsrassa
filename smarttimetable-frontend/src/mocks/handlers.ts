@@ -8,7 +8,7 @@ import type { RoleUtilisateur, Seance, Version } from '@/types';
 class Refus { constructor(public status: number, public message: string) {} }
 const refuser = (message: string, status = 409): never => { throw new Refus(status, message); };
 
-interface Ctx { db: Db; body: any; p: Record<string, number>; me: Compte }
+interface Ctx { db: Db; body: any; p: Record<string, number>; me: Compte; query: URLSearchParams }
 type Roles = RoleUtilisateur[] | 'public' | 'tous';
 
 const publicUser = ({ mot_de_passe: _m, ...u }: Compte) => u;
@@ -27,7 +27,7 @@ function route(method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string
       }
       const body = method === 'get' || method === 'delete' ? {} : await request.json().catch(() => ({}));
       const p = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, Number(v)]));
-      const out = fn({ db, body, p, me: me! });
+      const out = fn({ db, body, p, me: me!, query: new URL(request.url).searchParams });
       if (method !== 'get') save(db);
       return HttpResponse.json((out ?? { ok: true }) as any);
     } catch (e) {
@@ -38,8 +38,19 @@ function route(method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string
   });
 }
 
-const GESTION: RoleUtilisateur[] = ['administration'];
-const COMPTES: RoleUtilisateur[] = ['administrateur', 'administration'];
+const GESTION: RoleUtilisateur[] = ['administration', 'direction'];
+const COMPTES: RoleUtilisateur[] = ['administrateur', ...GESTION];
+/** L'administrateur gère l'administration et la direction, qui gèrent les autres comptes. */
+const rolesGeres = (me: Compte): RoleUtilisateur[] => (me.role === 'administrateur' ? GESTION : ['enseignant', 'eleve', 'parent']);
+const rattacher = (db: Db, parent_id: number, eleve_ids: number[]) => {
+  if (!eleve_ids?.length) refuser('Enfants : choisissez au moins un élève', 400);
+  db.parents = [...db.parents.filter((p) => p.parent_id !== parent_id), ...eleve_ids.map((eleve_id) => ({ parent_id, eleve_id }))];
+};
+const enfants = (db: Db, me: Compte) => db.parents.filter((p) => p.parent_id === me.id).map((p) => {
+  const e = find(db.eleves, p.eleve_id);
+  const u = find(db.utilisateurs, e.utilisateur_id);
+  return { id: e.id, classe_id: e.classe_id, nom: u.nom, prenom: u.prenom, classe: find(db.classes, e.classe_id).nom };
+});
 
 const journal = (db: Db, me: Compte, action: string, cible: string) =>
   db.audit.unshift({ id: nextId(db.audit), date: new Date().toISOString(), utilisateur: `${me.prenom} ${me.nom}`, action, cible });
@@ -54,10 +65,9 @@ function creerCompte(db: Db, body: any, role: RoleUtilisateur): Compte {
   return u;
 }
 
-/** Un administrateur n'agit que sur les comptes 'administration'. */
 function compteGerable(db: Db, me: Compte, id: number) {
   const u = find(db.utilisateurs, id);
-  if (me.role === 'administrateur' ? u.role !== 'administration' : !['enseignant', 'eleve'].includes(u.role))
+  if (!rolesGeres(me).includes(u.role))
     refuser('Ce compte ne relève pas de votre rôle', 403);
   return u;
 }
@@ -125,7 +135,7 @@ const brouillon = (db: Db, id: number) => {
 const nouvelleVersion = (db: Db, me: Compte, extra: Partial<Version>): Version => {
   const v: Version = {
     id: nextId(db.versions), numero: db.versions.reduce((m, x) => Math.max(m, x.numero), 0) + 1, libelle: null,
-    statut: 'brouillon', mode_creation: 'manuel', score_qualite: 0, duree_generation_ms: null, cree_par: me.id,
+    statut: 'brouillon', mode_creation: 'manuel', score_qualite: 0, duree_generation_ms: null, nb_seances: null, ralentissement: null, cree_par: me.id,
     created_at: new Date().toISOString(), published_at: null, ...extra,
   };
   db.versions.push(v);
@@ -178,12 +188,15 @@ export const handlers = [
 
   // Comptes
   route('get', '/utilisateurs', COMPTES, ({ db, me }) =>
-    db.utilisateurs.filter((u) => me.role === 'administration' ? u.role === 'enseignant' || u.role === 'eleve' : u.role === 'administration').map(publicUser)),
+    db.utilisateurs.filter((u) => rolesGeres(me).includes(u.role))
+      .map((u) => ({ ...publicUser(u), eleve_ids: db.parents.filter((p) => p.parent_id === u.id).map((p) => p.eleve_id) }))),
   route('post', '/utilisateurs', COMPTES, ({ db, body, me }) => {
-    const role: RoleUtilisateur = me.role === 'administrateur' ? 'administration' : body.role === 'eleve' ? 'eleve' : 'enseignant';
+    const role: RoleUtilisateur = rolesGeres(me).includes(body.role) ? body.role : refuser('Rôle : valeur invalide', 400);
+    if (role === 'parent' && !body.eleve_ids?.length) refuser('Enfants : choisissez au moins un élève', 400);
     if (role === 'eleve') find(db.classes, body.classe_id);
     const u = creerCompte(db, body, role);
     if (role === 'eleve') db.eleves.push({ id: nextId(db.eleves), utilisateur_id: u.id, classe_id: body.classe_id });
+    if (role === 'parent') rattacher(db, u.id, body.eleve_ids);
     journal(db, me, 'Création du compte', u.email);
     return publicUser(u);
   }),
@@ -191,6 +204,7 @@ export const handlers = [
     const u = compteGerable(db, me, p.id);
     const email = String(body.email).trim().toLowerCase();
     if (db.utilisateurs.some((x) => x.email === email && x.id !== u.id)) refuser('Cet email est déjà utilisé');
+    if (u.role === 'parent' && body.eleve_ids) rattacher(db, u.id, body.eleve_ids);
     Object.assign(u, { nom: body.nom, prenom: body.prenom, email });
     journal(db, me, 'Modification du compte', u.email);
     return publicUser(u);
@@ -212,7 +226,7 @@ export const handlers = [
   // Référentiels
   route('get', '/referentiel', 'tous', ({ db, me }) => {
     const r = referentiel(db);
-    if (me.role === 'administration') return r;
+    if (GESTION.includes(me.role)) return r;
     // Les autres rôles ne reçoivent ni les emails ni les motifs des collègues.
     const mien = db.enseignants.find((e) => e.utilisateur_id === me.id)?.id;
     return { ...r, enseignants: r.enseignants.map((e) => ({ ...e, email: '' })), indisponibilites: r.indisponibilites.filter((i) => i.enseignant_id === mien) };
@@ -242,8 +256,16 @@ export const handlers = [
     return { crees, erreurs };
   }),
 
+  route('put', '/contraintes/:id', GESTION, ({ db, body, p }) => {
+    const c = find(db.contraintes, p.id);
+    if (c.type === 'obligatoire') refuser('Une contrainte obligatoire est toujours active');
+    Object.assign(c, { poids: body.poids, active: body.active });
+    db.versions.forEach((v) => recalculer(db, v.id));
+    return c;
+  }),
+
   // Versions et séances
-  route('get', '/versions', GESTION, ({ db }) => db.versions),
+  route('get', '/versions', GESTION, ({ db }) => db.versions.map((v) => ({ ...v, nb_seances: db.seances.filter((s) => s.version_id === v.id).length }))),
   route('get', '/versions/:id/seances', GESTION, ({ db, p }) => db.seances.filter((s) => s.version_id === p.id)),
   route('post', '/versions', GESTION, ({ db, body, me }) => {
     const v = nouvelleVersion(db, me, { libelle: body.libelle || null, mode_creation: body.mode_creation });
@@ -276,7 +298,7 @@ export const handlers = [
     v.statut = 'publiee';
     v.published_at = new Date().toISOString();
     journal(db, me, 'Publication', `Version ${v.numero}`);
-    db.utilisateurs.filter((u) => u.role === 'eleve' || u.role === 'enseignant').forEach((u) => notifier(db, u.id, `Nouvel emploi du temps publié (v${v.numero})`));
+    db.utilisateurs.filter((u) => ['eleve', 'parent', 'enseignant'].includes(u.role)).forEach((u) => notifier(db, u.id, `Nouvel emploi du temps publié (v${v.numero})`));
   }),
   route('post', '/versions/:id/archiver', GESTION, ({ db, p }) => { find(db.versions, p.id).statut = 'archivee'; }),
   route('delete', '/versions/:id', GESTION, ({ db, p }) => {
@@ -311,11 +333,15 @@ export const handlers = [
   }),
 
   // Vues personnelles
-  route('get', '/me/emploi-du-temps', ['enseignant', 'eleve'], ({ db, me }) => {
+  route('get', '/me/enfants', ['parent'], ({ db, me }) => enfants(db, me)),
+  route('get', '/me/emploi-du-temps', ['enseignant', 'eleve', 'parent'], ({ db, me, query }) => {
+    const suivis = enfants(db, me);
+    const enfant = query.get('eleve_id') ? suivis.find((e) => e.id === Number(query.get('eleve_id'))) : suivis[0];
+    if (me.role === 'parent' && suivis.length && !enfant) refuser('Cet élève n’est pas rattaché à votre compte', 403);
     const version = publiee(db);
     const filtre = me.role === 'enseignant'
       ? { k: 'enseignant_id' as const, v: monEnseignant(db, me).id }
-      : { k: 'classe_id' as const, v: db.eleves.find((e) => e.utilisateur_id === me.id)?.classe_id };
+      : { k: 'classe_id' as const, v: enfant?.classe_id ?? db.eleves.find((e) => e.utilisateur_id === me.id)?.classe_id };
     return { version, seances: db.seances.filter((s) => s.version_id === version?.id && s[filtre.k] === filtre.v) };
   }),
   route('put', '/me/indisponibilites', ['enseignant'], ({ db, body, me }) => {
@@ -326,13 +352,13 @@ export const handlers = [
   }),
 
   // Remplacements
-  route('get', '/remplacements', ['administration', 'enseignant'], ({ db, me }) => {
+  route('get', '/remplacements', [...GESTION, 'enseignant'], ({ db, me }) => {
     const mien = db.enseignants.find((e) => e.utilisateur_id === me.id)?.id;
     return db.remplacements
-      .filter((r) => me.role === 'administration' || r.enseignant_absent_id === mien || r.enseignant_remplacant_id === mien)
+      .filter((r) => GESTION.includes(me.role) || r.enseignant_absent_id === mien || r.enseignant_remplacant_id === mien)
       .map((r) => ({ ...r, seance: db.seances.find((s) => s.id === r.seance_id)! }));
   }),
-  route('post', '/remplacements', ['administration', 'enseignant'], ({ db, body, me }) => {
+  route('post', '/remplacements', [...GESTION, 'enseignant'], ({ db, body, me }) => {
     const s = find(db.seances, body.seance_id);
     if (s.version_id !== publiee(db)?.id) refuser('La séance doit appartenir à la version publiée');
     if (me.role === 'enseignant' && s.enseignant_id !== monEnseignant(db, me).id) refuser('Cette séance n’est pas la vôtre', 403);
@@ -341,22 +367,22 @@ export const handlers = [
     if (db.remplacements.some((r) => r.seance_id === s.id && r.date_absence === body.date_absence)) refuser('Absence déjà déclarée pour cette séance');
     const r = { id: nextId(db.remplacements), seance_id: s.id, date_absence: body.date_absence, motif: body.motif || null, enseignant_absent_id: s.enseignant_id, enseignant_remplacant_id: null, statut: 'en_attente' as const, created_at: new Date().toISOString() };
     db.remplacements.push(r);
-    db.utilisateurs.filter((u) => u.role === 'administration').forEach((u) => notifier(db, u.id, `Absence déclarée le ${r.date_absence}`, r.id));
+    db.utilisateurs.filter((u) => GESTION.includes(u.role)).forEach((u) => notifier(db, u.id, `Absence déclarée le ${r.date_absence}`, r.id));
     return r;
   }),
   route('get', '/remplacements/:id/candidats', GESTION, ({ db, p }) => candidats(db, p.id)),
-  route('patch', '/remplacements/:id', ['administration', 'enseignant'], ({ db, body, p, me }) => {
+  route('patch', '/remplacements/:id', [...GESTION, 'enseignant'], ({ db, body, p, me }) => {
     const r = find(db.remplacements, p.id);
     const s = find(db.seances, r.seance_id);
     const userDe = (id: number) => find(db.enseignants, id).utilisateur_id;
-    const prevenir = (msg: string) => db.utilisateurs.filter((u) => u.role === 'administration').forEach((u) => notifier(db, u.id, msg, r.id));
-    if (body.action === 'proposer' && me.role === 'administration') {
+    const prevenir = (msg: string) => db.utilisateurs.filter((u) => GESTION.includes(u.role)).forEach((u) => notifier(db, u.id, msg, r.id));
+    if (body.action === 'proposer' && GESTION.includes(me.role)) {
       if (!['en_attente', 'refuse', 'propose'].includes(r.statut)) refuser('Statut incompatible');
       if (!candidats(db, r.id).some((c) => c.id === body.enseignant_id)) refuser('Ce remplaçant n’est pas disponible');
       r.enseignant_remplacant_id = body.enseignant_id;
       r.statut = 'propose';
       notifier(db, userDe(body.enseignant_id), `Remplacement proposé le ${r.date_absence}`, r.id);
-    } else if (body.action === 'annuler' && me.role === 'administration') {
+    } else if (body.action === 'annuler' && GESTION.includes(me.role)) {
       r.statut = 'annule';
       if (r.enseignant_remplacant_id) notifier(db, userDe(r.enseignant_remplacant_id), `Remplacement du ${r.date_absence} annulé`, r.id);
     } else if ((body.action === 'accepter' || body.action === 'refuser') && me.role === 'enseignant') {
@@ -364,7 +390,9 @@ export const handlers = [
       r.statut = body.action === 'accepter' ? 'accepte' : 'refuse';
       prevenir(`${me.prenom} ${me.nom} a ${body.action === 'accepter' ? 'accepté' : 'refusé'} le remplacement du ${r.date_absence}`);
       if (r.statut === 'accepte') // notification de la classe concernée
-        db.eleves.filter((e) => e.classe_id === s.classe_id).forEach((e) => notifier(db, e.utilisateur_id, `Cours du ${r.date_absence} assuré par ${me.prenom} ${me.nom}`, r.id));
+        db.eleves.filter((e) => e.classe_id === s.classe_id)
+          .flatMap((e) => [e.utilisateur_id, ...db.parents.filter((p) => p.eleve_id === e.id).map((p) => p.parent_id)])
+          .forEach((id) => notifier(db, id, `Cours du ${r.date_absence} assuré par ${me.prenom} ${me.nom}`, r.id));
     } else refuser('Action non autorisée', 403);
   }),
 

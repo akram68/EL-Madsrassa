@@ -2,7 +2,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3, Bell, BookOpen, CalendarDays, CalendarOff, LayoutDashboard, LogOut, Menu as MenuIcon,
-  Moon, Repeat, ScrollText, Sun, User, UserCog, Users,
+  Moon, Repeat, ScrollText, SlidersHorizontal, Sun, User, UserCog, Users,
 } from 'lucide-react';
 import { useAuth } from '@/stores/authStore';
 import { useApi, useNotifications } from '@/api/hooks';
@@ -12,11 +12,14 @@ import { Avatar, Badge, Button, Menu, Sheet, Skeleton } from './ui';
 import type { RoleUtilisateur } from '@/types';
 
 type Item = [string, string, typeof User];
+const GESTION: Item[] = [['dashboard', 'Tableau de bord', LayoutDashboard], ['niveaux', 'Référentiels', BookOpen], ['contraintes', 'Contraintes', SlidersHorizontal], ['versions', 'Emplois du temps', CalendarDays], ['remplacements', 'Remplacements', Repeat], ['utilisateurs', 'Utilisateurs', Users], ['statistiques', 'Statistiques', BarChart3], ['profil', 'Profil', User]];
 const MENUS: Record<RoleUtilisateur, Item[]> = {
-  administrateur: [['dashboard', 'Tableau de bord', LayoutDashboard], ['administrations', 'Comptes administration', UserCog], ['audit', 'Journal d’audit', ScrollText], ['profil', 'Profil', User]],
-  administration: [['dashboard', 'Tableau de bord', LayoutDashboard], ['niveaux', 'Référentiels', BookOpen], ['versions', 'Emplois du temps', CalendarDays], ['remplacements', 'Remplacements', Repeat], ['utilisateurs', 'Utilisateurs', Users], ['statistiques', 'Statistiques', BarChart3], ['profil', 'Profil', User]],
+  administrateur: [['dashboard', 'Tableau de bord', LayoutDashboard], ['administrations', 'Comptes de gestion', UserCog], ['audit', 'Journal d’audit', ScrollText], ['profil', 'Profil', User]],
+  administration: GESTION,
+  direction: GESTION,
   enseignant: [['emploi-du-temps', 'Mon emploi du temps', CalendarDays], ['indisponibilites', 'Indisponibilités', CalendarOff], ['absences', 'Mes absences', ScrollText], ['remplacements', 'Remplacements', Repeat], ['profil', 'Profil', User]],
   eleve: [['emploi-du-temps', 'Mon emploi du temps', CalendarDays], ['profil', 'Mon profil', User]],
+  parent: [['emploi-du-temps', 'Emploi du temps', CalendarDays], ['profil', 'Mon profil', User]],
 };
 
 const readTheme = () => { try { return localStorage.getItem('st-dark') === '1'; } catch { return false; } };

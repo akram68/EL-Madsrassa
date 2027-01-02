@@ -1,27 +1,29 @@
 import { useState, type ReactNode } from 'react';
 import { addWeeks } from 'date-fns';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { useMesSeances, useReferentiel } from '@/api/hooks';
 import { SeanceCard, TimetableGrid } from './TimetableGrid';
 import { EmptyState, PageHeader } from './common';
-import { Button, Skeleton } from './ui';
-import { exportIcs, exportPdf, type Vue } from '@/lib/export';
+import { Button, Menu, Skeleton } from './ui';
+import { EXPORTS, type Vue } from '@/lib/export';
 import { dateDuJour, debutSemaine, fmtDate, isoDate } from '@/lib/utils';
 import type { RemplacementDetail } from '@/api/hooks';
 
-/** Vue semaine partagée élève / enseignant (version publiée uniquement). */
-export function SemaineView({ vue, remplacements, actions }: { vue: Vue; remplacements?: RemplacementDetail[]; actions?: ReactNode }) {
+/** Vue semaine partagée élève / parent / enseignant (version publiée uniquement). */
+export function SemaineView({ vue, remplacements, actions, eleveId, titre = 'Mon emploi du temps' }: {
+  vue: Vue; remplacements?: RemplacementDetail[]; actions?: ReactNode; eleveId?: number; titre?: string;
+}) {
   const { data: ref } = useReferentiel();
-  const { data } = useMesSeances();
+  const { data } = useMesSeances(eleveId);
   const [semaine, setSemaine] = useState(() => debutSemaine(new Date()));
   if (!ref || !data) return <Skeleton className="h-96" />;
   if (!data.version) return <EmptyState message="Aucun emploi du temps publié" />;
   return (
     <>
-      <PageHeader title="Mon emploi du temps">
+      <PageHeader title={titre}>
         {actions}
-        <Button variant="outline" onClick={() => exportPdf('Mon emploi du temps', data.seances, ref, vue)}>Export PDF</Button>
-        <Button variant="outline" onClick={() => exportIcs('Mon emploi du temps', data.seances, ref, vue)}>Ajouter à mon agenda (ICS)</Button>
+        <Menu trigger={<Button variant="outline"><Download size={16} />Imprimer ou exporter</Button>}
+          items={EXPORTS.map((e) => ({ label: e.label, onSelect: () => e.action(titre, data.seances, ref, vue) }))} />
       </PageHeader>
       <div className="mb-3 flex items-center gap-2">
         <Button variant="outline" size="icon" aria-label="Semaine précédente" onClick={() => setSemaine(addWeeks(semaine, -1))}><ChevronLeft size={16} /></Button>

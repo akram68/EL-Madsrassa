@@ -9,7 +9,7 @@ Node 20 ou plus. Lancez d'abord l'API (voir `server/README.md`) : `/api` est tra
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # tests des règles d'emploi du temps
+npm test         # règles d'emploi du temps, et parité avec celles de server/
 npm run build    # vérification TypeScript + build
 ```
 
@@ -20,11 +20,13 @@ Avec le vrai backend, voir la liste dans `server/README.md`.
 |---|---|
 | admin@demo.fr | administrateur |
 | administration@demo.fr | administration |
+| direction@demo.fr | direction (mêmes droits) |
 | enseignant@demo.fr | enseignant (Karim Benali) |
 | nadia.cherif@demo.fr | enseignante, pour tester l'acceptation d'un remplacement |
 | eleve@demo.fr | élève (classe 1A) |
+| parent@demo.fr | parent de cet élève |
 
-Les données du mock sont gardées dans `localStorage` (clé `st-mock-db-v1`). Supprimez-la pour repartir de zéro.
+Les données du mock sont gardées dans `localStorage` (clé `st-mock-db-v2`). Supprimez-la pour repartir de zéro.
 
 ## Travailler sans backend
 Créez `.env.local` :
@@ -44,7 +46,7 @@ src/
   components/  ui/, Layout, DataTable, formulaires, grille hebdomadaire
   lib/         constantes, schémas Zod, règles d'emploi du temps (edt.ts), exports
   mocks/       base en mémoire et handlers MSW
-  pages/       auth/, admin/, administration/, enseignant/, eleve/
+  pages/       auth/, admin/, administration/, enseignant/, eleve/, parent/
   routes/      PrivateRoute, RoleRoute
   stores/      authStore
   types/       types alignés sur schema.sql

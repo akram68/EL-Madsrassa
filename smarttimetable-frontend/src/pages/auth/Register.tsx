@@ -17,7 +17,7 @@ export default function Register() {
           { name: 'email', label: 'Email', type: 'email' },
           { name: 'mot_de_passe', label: 'Mot de passe', type: 'password' },
           { name: 'confirmation', label: 'Confirmation', type: 'password' },
-          { name: 'role', label: 'Rôle', type: 'select', options: [{ value: 'eleve', label: 'Élève / Parent' }] },
+          { name: 'role', label: 'Rôle', type: 'select', options: [{ value: 'eleve', label: 'Élève' }] },
           { name: 'classe_id', label: 'Classe', type: 'select', options: classes?.map((c) => ({ value: c.id, label: c.nom })) ?? [] },
         ]}
         onSubmit={async ({ confirmation: _c, ...v }) => {

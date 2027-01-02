@@ -34,13 +34,29 @@ function telecharger(blob: Blob, nom: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-export async function exportPdf(titre: string, seances: Seance[], r: Referentiel, vue: Vue) {
+async function creerPdf(titre: string, seances: Seance[], r: Referentiel, vue: Vue) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const doc = new jsPDF({ orientation: 'landscape' });
   doc.text(titre, 14, 14);
   const t = tableau(seances, r, vue);
   autoTable(doc, { head: [t.head], body: t.rows, startY: 20, styles: { fontSize: 8, valign: 'middle' }, theme: 'grid' });
-  doc.save(`${titre}.pdf`);
+  return doc;
+}
+
+export const exportPdf = async (titre: string, seances: Seance[], r: Referentiel, vue: Vue) =>
+  (await creerPdf(titre, seances, r, vue)).save(`${titre}.pdf`);
+
+/** Ouvre la boîte d'impression du navigateur, sans quitter la page. */
+export async function imprimer(titre: string, seances: Seance[], r: Referentiel, vue: Vue) {
+  const doc = await creerPdf(titre, seances, r, vue);
+  const url = URL.createObjectURL(doc.output('blob'));
+  document.getElementById('impression')?.remove();
+  const cadre = document.createElement('iframe');
+  cadre.id = 'impression';
+  cadre.style.display = 'none';
+  cadre.onload = () => { cadre.contentWindow?.focus(); cadre.contentWindow?.print(); };
+  cadre.src = url;
+  document.body.append(cadre);
 }
 
 export async function exportExcel(titre: string, seances: Seance[], r: Referentiel, vue: Vue) {
@@ -75,3 +91,10 @@ export function ics(seances: Seance[], r: Referentiel, vue: Vue, semaine = debut
 
 export const exportIcs = (titre: string, seances: Seance[], r: Referentiel, vue: Vue) =>
   telecharger(new Blob([ics(seances, r, vue)], { type: 'text/calendar' }), `${titre}.ics`);
+
+export const EXPORTS = [
+  { format: 'imprimer', label: 'Imprimer', action: imprimer },
+  { format: 'pdf', label: 'PDF', action: exportPdf },
+  { format: 'excel', label: 'Excel', action: exportExcel },
+  { format: 'ics', label: 'Agenda (ICS)', action: exportIcs },
+] as const;

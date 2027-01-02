@@ -9,9 +9,9 @@ export function PrivateRoute() {
   return token ? <Outlet /> : <Navigate to="/login" replace state={{ from: location }} />;
 }
 
-export function RoleRoute({ role }: { role: RoleUtilisateur }) {
+export function RoleRoute({ roles }: { roles: RoleUtilisateur[] }) {
   const current = useAuth((s) => s.role);
-  if (current === role) return <Outlet />;
+  if (current && roles.includes(current)) return <Outlet />;
   return (
     <div className="py-24 text-center">
       <p className="text-5xl font-bold">403</p>
