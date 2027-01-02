@@ -33,6 +33,7 @@ app.use('/api/eleves', require('./routes/eleves.routes'));
 app.use('/api/versions', require('./routes/versions.routes'));
 app.use('/api/seances', require('./routes/seances.routes'));
 app.use('/api/remplacements', require('./routes/remplacements.routes'));
+app.use('/api/contraintes', require('./routes/contraintes.routes'));
 // /referentiel, /programmes, /niveaux, /classes, /matieres, /salles, /creneaux, /enseignants
 app.use('/api', require('./routes/referentiel.routes'));
 

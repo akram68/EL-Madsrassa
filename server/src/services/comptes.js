@@ -15,7 +15,7 @@ const readIdentity = (body) => ({
 });
 
 // passwordHash est calculé avant la transaction : le calcul est volontairement lent
-async function createAccount(db, { nom, prenom, email: address, role, passwordHash, classeId }) {
+async function createAccount(db, { nom, prenom, email: address, role, passwordHash, classeId, eleveIds }) {
     const { rows } = await db.query(
         `INSERT INTO utilisateur (nom, prenom, email, role, mot_de_passe_hash)
          VALUES ($1, $2, $3, $4, $5) RETURNING ${ACCOUNT}`,
@@ -24,7 +24,30 @@ async function createAccount(db, { nom, prenom, email: address, role, passwordHa
     if (role === 'eleve') {
         await db.query('INSERT INTO eleve (utilisateur_id, classe_id) VALUES ($1, $2)', [rows[0].id, classeId]);
     }
+    if (role === 'parent') await setChildren(db, rows[0].id, eleveIds);
     return rows[0];
+}
+
+// Remplace la liste des enfants suivis par un parent
+async function setChildren(db, parentId, eleveIds) {
+    await db.query('DELETE FROM parent_eleve WHERE parent_id = $1', [parentId]);
+    await db.query(
+        'INSERT INTO parent_eleve (parent_id, eleve_id) SELECT DISTINCT $1::int, unnest($2::int[])',
+        [parentId, eleveIds]
+    );
+}
+
+async function listChildren(db, parentId) {
+    const { rows } = await db.query(
+        `SELECT e.id, e.classe_id, u.nom, u.prenom, c.nom AS classe
+         FROM parent_eleve p
+         JOIN eleve e ON e.id = p.eleve_id
+         JOIN classe c ON c.id = e.classe_id
+         LEFT JOIN utilisateur u ON u.id = e.utilisateur_id
+         WHERE p.parent_id = $1 ORDER BY u.prenom, e.id`,
+        [parentId]
+    );
+    return rows;
 }
 
 // La fiche enseignant garde une copie du nom et de l'email : les deux changent ensemble
@@ -51,4 +74,6 @@ async function findTeacher(db, userId) {
     return rows[0];
 }
 
-module.exports = { findAccount, readIdentity, createAccount, updateIdentity, setActive, findTeacher };
+module.exports = {
+    findAccount, readIdentity, createAccount, updateIdentity, setActive, findTeacher, setChildren, listChildren
+};

@@ -121,6 +121,48 @@ test('brouillon manuel : placement, conflits et déplacement', async () => {
     await refused(404, /introuvable/, gestion.get(path));
 });
 
+test('contraintes : réglage des préférences et effet sur le score', async () => {
+    const { contraintes } = await referentiel();
+    assert.equal(contraintes.length, 11);
+    const rule = (code) => contraintes.find((item) => item.code === code);
+    const morning = rule('MATIERES_EXIGEANTES_MATIN');
+
+    await refused(409, /toujours active/, gestion.put(`/contraintes/${rule('CLASSE_UNIQUE').id}`, { poids: 1, active: false }));
+    await refused(400, /entre 1 et 10/, gestion.put(`/contraintes/${morning.id}`, { poids: 11, active: true }));
+
+    // Un cours de maths l'après-midi
+    const ref = await referentiel();
+    const version = await ok(gestion.post('/versions', { mode_creation: 'manuel', libelle: 'Score' }));
+    await ok(gestion.post(`/versions/${version.id}/seances`, {
+        classe_id: ref.classes[0].id, matiere_id: byName(ref.matieres, 'Mathématiques').id,
+        enseignant_id: byName(ref.enseignants, 'Benali').id, salle_id: byName(ref.salles, 'Salle 204').id,
+        creneau_id: ref.creneaux.find((item) => item.demi_journee === 'apres_midi').id
+    }));
+    const score = async () => (await ok(gestion.get('/versions'))).find((item) => item.id === version.id).score_qualite;
+    const initial = await score();
+    await ok(gestion.put(`/contraintes/${morning.id}`, { poids: 2, active: false }));
+    assert.ok(await score() > initial);
+    await ok(gestion.put(`/contraintes/${morning.id}`, { poids: morning.poids, active: true }));
+    assert.equal(await score(), initial);
+    await ok(gestion.remove(`/versions/${version.id}`));
+});
+
+test('disponibilité : placement refusé sur un créneau déclaré indisponible', async () => {
+    const ref = await referentiel();
+    const [first, second] = ref.creneaux;
+    await ok(nadia.put('/me/indisponibilites', { items: [{ creneau_id: first.id, motif: 'Réunion' }] }));
+    const version = await ok(gestion.post('/versions', { mode_creation: 'manuel', libelle: '' }));
+    const body = {
+        classe_id: ref.classes[0].id, matiere_id: byName(ref.matieres, 'Mathématiques').id,
+        enseignant_id: byName(ref.enseignants, 'Benali').id, salle_id: byName(ref.salles, 'Salle 204').id
+    };
+    const path = `/versions/${version.id}/seances`;
+    await refused(409, /Nadia Benali est indisponible/, gestion.post(path, { ...body, creneau_id: first.id }));
+    await ok(gestion.post(path, { ...body, creneau_id: second.id }));
+    await ok(gestion.remove(`/versions/${version.id}`));
+    await ok(nadia.put('/me/indisponibilites', { items: [] }));
+});
+
 test('deux placements simultanés sur le même créneau : un seul réussit', async () => {
     const ref = await referentiel();
     const version = await ok(gestion.post('/versions', { mode_creation: 'manuel', libelle: 'Concurrence' }));
@@ -142,6 +184,9 @@ test('génération automatique : programme complet, aucune contrainte violée', 
 
     const version = await ok(gestion.post('/versions', { mode_creation: 'automatique', libelle: 'Rentrée' }));
     assert.equal(version.mode_creation, 'automatique');
+    assert.equal(version.nb_seances, 90);
+    assert.ok(version.duree_generation_ms >= 0, 'le temps de génération est mesuré');
+    assert.equal(version.ralentissement, null);
     assert.ok(version.score_qualite > 90, `score ${version.score_qualite}`);
 
     // Contrôle en SQL, indépendant des règles écrites en JavaScript
@@ -186,6 +231,28 @@ test('version publiée : en lecture seule, visible par l’enseignant et la clas
     assert.equal(classes.seances.length, 15);
     assert.equal(new Set(classes.seances.map((item) => item.classe_id)).size, 1);
     assert.match((await ok(eleve.get('/notifications')))[0].message, /publié/);
+});
+
+test('une matière utilisée par des séances ne peut pas être retirée à l’enseignant', async () => {
+    const ref = await referentiel();
+    const teacher = byName(ref.enseignants, 'Leroy');
+    const arts = byName(ref.matieres, 'Arts plastiques').id;
+    const form = { utilisateur_id: teacher.utilisateur_id, volume_service_hebdo: 20 };
+    await refused(409, /encore utilisée/, gestion.put(`/enseignants/${teacher.id}`, { ...form, matiere_ids: [arts] }));
+    await ok(gestion.put(`/enseignants/${teacher.id}`, { ...form, matiere_ids: teacher.matiere_ids }));
+});
+
+test('ralentissement de la génération : signalé et journalisé', async () => {
+    await api.pool.query(
+        "UPDATE version_emploi SET duree_generation_ms = 200 WHERE mode_creation = 'automatique'"
+    );
+    const extra = [];
+    for (let i = 0; i < 2; i += 1) extra.push(await ok(gestion.post('/versions', { mode_creation: 'automatique', libelle: '' })));
+    await api.pool.query('UPDATE version_emploi SET duree_generation_ms = 200 WHERE id = $1', [extra[0].id]);
+    await api.pool.query('UPDATE version_emploi SET duree_generation_ms = 900 WHERE id = $1', [extra[1].id]);
+    const versions = await ok(gestion.get('/versions'));
+    assert.equal(versions.find((item) => item.id === extra[1].id).ralentissement, 4.5);
+    for (const version of extra) await ok(gestion.remove(`/versions/${version.id}`));
 });
 
 test('dupliquer puis publier archive l’ancienne version', async () => {
