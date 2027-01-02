@@ -7,11 +7,12 @@ automatique des emplois du temps scolaires.
 ```text
 SmartTimetable/
 │
-├── client/                 # Application frontend React
-├── server/                 # API backend Node.js / Express
+├── smarttimetable-frontend/ # Application frontend React
+├── server/                 # API backend Node.js / Express (et ses tests)
 ├── database/
-│   └── migrations/         # Scripts SQL
-├── tests/                  # Espace des tests
+│   ├── schema.sql          # Schéma complet de la base
+│   └── migrations/         # Scripts SQL appliqués au démarrage
+├── client/                 # Ancien frontend, qui n'est plus déployé
 ├── .github/
 │   └── workflows/
 │       └── ci.yml          # Pipeline CI/CD
@@ -74,21 +75,34 @@ Variables nécessaires :
 POSTGRES_DB=smarttimetable
 POSTGRES_USER=smarttimetable
 POSTGRES_PASSWORD=CHANGE_ME
+JWT_SECRET=
+```
+
+`JWT_SECRET` signe les sessions de connexion. Si elle reste vide, les utilisateurs sont déconnectés
+à chaque redémarrage. Pour en créer une :
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
 Ne jamais publier le fichier `.env` sur GitHub.
 
-### Étape 3 : télécharger les images Docker
+### Étape 3 : construire et démarrer l'application
 
 ```powershell
-docker compose pull
+docker compose up -d --build
 ```
 
-### Étape 4 : démarrer l'application
+Les tables sont créées ou mises à jour automatiquement, sans perte de données.
+
+### Étape 4 : ajouter les données et les comptes de démonstration (facultatif)
 
 ```powershell
-docker compose up -d
+docker compose exec server npm run db:seed
 ```
+
+Les comptes sont listés dans `server/README.md`. Leur mot de passe est public : ne les créez pas
+sur une installation accessible depuis Internet.
 
 ### Étape 5 : vérifier les conteneurs
 
@@ -96,7 +110,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Les trois services doivent être démarrés et PostgreSQL doit afficher l'état `healthy`.
+Les trois services doivent être démarrés, et `db` et `server` doivent afficher l'état `healthy`.
 
 ## 7. Accès à l'application
 
@@ -134,16 +148,17 @@ Il comporte quatre jobs :
 
 ### Frontend checks
 - Installation des dépendances avec `npm ci`.
-- Vérification du code avec ESLint.
-- Compilation du frontend avec `npm run build`.
+- Tests des règles d'emploi du temps.
+- Vérification TypeScript et compilation avec `npm run build`.
 
 ### Backend checks
 - Installation des dépendances.
 - Vérification syntaxique des fichiers JavaScript avec `node --check`.
+- Tests de l'API sur une base PostgreSQL temporaire.
 
 ### Docker build
-- Construction de l'image Docker du frontend.
-- Construction de l'image Docker du backend.
+- Construction des images du frontend et du backend.
+- Démarrage de l'application complète et test d'une connexion.
 
 ### Publish images to Docker Hub
 Après un push sur la branche `develop`, si les jobs précédents réussissent :
@@ -160,12 +175,6 @@ Les images publiées sont :
 - Backend : https://hub.docker.com/r/akk68/smarttimetable-server
 
 ## 11. Arrêter l'application
-
-- client/: application frontend
-- server/: API backend
-- database/: schéma et migrations SQL
-- tests/: tests automatisés
-- .github/workflows/: pipelines CI/CD
 
 ```powershell
 docker compose down
