@@ -3,7 +3,7 @@ const pool = require('../config/db');
 const { HttpError } = require('../utils/http-error');
 const { text, id: parseId } = require('../utils/validate');
 const { slotLabel, readDate, frenchDate } = require('../utils/calendar');
-const { allow } = require('../middleware/auth');
+const { allow, managers, MANAGERS } = require('../middleware/auth');
 const { findTeacher } = require('../services/comptes');
 const { notifyUser, notifyRoles, notifyClass } = require('../services/journal');
 const { SLOT } = require('../services/referentiel');
@@ -11,8 +11,7 @@ const { findSeance } = require('../services/seances');
 const { withTimetableLock, findPublished } = require('../services/versions');
 
 const router = express.Router();
-const managers = allow('administration');
-router.use(allow('administration', 'enseignant'));
+router.use(allow('enseignant', ...MANAGERS));
 
 // « termine » vient de l'ancienne API : pour le frontend, c'est un remplacement accepté
 const SELECT_REPLACEMENTS = `
@@ -58,7 +57,7 @@ async function listCandidates(db, { id, date_absence: date, enseignant_absent_id
 }
 
 router.get('/', async (req, res) => {
-    if (req.user.role === 'administration') {
+    if (MANAGERS.includes(req.user.role)) {
         const { rows } = await pool.query(`${SELECT_REPLACEMENTS} ORDER BY r.date_remplacement DESC, r.id DESC`);
         return res.json(rows);
     }
@@ -104,7 +103,7 @@ router.post('/', async (req, res) => {
              VALUES ($1, $2, $3, $4, 'en_attente') RETURNING id`,
             [seance.id, date, seance.enseignant_id, reason]
         );
-        await notifyRoles(client, ['administration'], `Absence déclarée le ${frenchDate(date)}`, rows[0].id);
+        await notifyRoles(client, MANAGERS, `Absence déclarée le ${frenchDate(date)}`, rows[0].id);
         return findReplacement(client, rows[0].id);
     });
     res.status(201).json(replacement);
@@ -127,10 +126,10 @@ router.get('/:id/notifications', managers, async (req, res) => {
 
 // Chaque action appartient à un rôle et n'est possible que depuis certains statuts
 const ACTIONS = {
-    proposer: { role: 'administration', from: ['en_attente', 'refuse', 'propose'] },
-    annuler: { role: 'administration', from: ['en_attente', 'propose', 'accepte', 'refuse'] },
-    accepter: { role: 'enseignant', from: ['propose'] },
-    refuser: { role: 'enseignant', from: ['propose'] }
+    proposer: { roles: MANAGERS, from: ['en_attente', 'refuse', 'propose'] },
+    annuler: { roles: MANAGERS, from: ['en_attente', 'propose', 'accepte', 'refuse'] },
+    accepter: { roles: ['enseignant'], from: ['propose'] },
+    refuser: { roles: ['enseignant'], from: ['propose'] }
 };
 
 async function applyAction(client, user, replacement, action, body) {
@@ -167,7 +166,7 @@ async function applyAction(client, user, replacement, action, body) {
     const accepted = action === 'accepter';
     const name = `${user.prenom} ${user.nom}`;
     await update(accepted ? 'accepte' : 'refuse');
-    await notifyRoles(client, ['administration'],
+    await notifyRoles(client, MANAGERS,
         `${name} a ${accepted ? 'accepté' : 'refusé'} le remplacement du ${date}`, id);
     if (accepted) await notifyClass(client, seance.classe_id, `Cours du ${date} assuré par ${name}`, id);
 }
@@ -175,7 +174,7 @@ async function applyAction(client, user, replacement, action, body) {
 router.patch('/:id', async (req, res) => {
     const rule = Object.hasOwn(ACTIONS, req.body.action) ? ACTIONS[req.body.action] : null;
     if (!rule) throw new HttpError(400, 'Action inconnue');
-    if (rule.role !== req.user.role) throw new HttpError(403, 'Action non autorisée');
+    if (!rule.roles.includes(req.user.role)) throw new HttpError(403, 'Action non autorisée');
 
     res.json(await withTimetableLock(async (client) => {
         const replacement = await findReplacement(client, req.params.id);

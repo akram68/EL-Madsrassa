@@ -26,7 +26,14 @@ async function describe(client) {
     const { rows: indexes } = await client.query(
         "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename <> 'migration' ORDER BY indexname"
     );
-    return { columns, constraints, indexes };
+    const { rows: rules } = await client.query(
+        'SELECT code, nom, description, type_contrainte, poids, active FROM contrainte ORDER BY code'
+    );
+    const { rows: slots } = await client.query(
+        `SELECT jour_semaine, heure_debut, heure_fin, type_creneau, periode, ordre
+         FROM creneau ORDER BY jour_semaine, ordre`
+    );
+    return { columns, constraints, indexes, rules, slots };
 }
 
 test('une base existante migrée est identique à schema.sql et garde ses données', async () => {
@@ -46,6 +53,8 @@ test('une base existante migrée est identique à schema.sql et garde ses donné
                 INSERT INTO classe (nom, niveau_id, annee_scolaire) VALUES ('6ème A', 1, '2026/2027');
                 INSERT INTO matiere (nom) VALUES ('Français');
                 INSERT INTO classe_matiere VALUES (1, 1, 3.5);
+                INSERT INTO contrainte (nom, description, type_contrainte, poids)
+                    VALUES ('Répartition équilibrée', 'Sur les cinq jours ouvrés', 'preference', 7);
                 INSERT INTO enseignant (prenom, nom) VALUES ('Nadia', 'Benali'), ('Claire', 'Dubois');
                 INSERT INTO salle (nom, type_salle, capacite) VALUES ('Salle 1', 'classe', 30);
                 INSERT INTO indisponibilite (enseignant_id, creneau_id, motif) VALUES (1, 1, 'Formation');
@@ -66,12 +75,26 @@ test('une base existante migrée est identique à schema.sql et garde ses donné
                         (SELECT statut FROM remplacement) AS replacement,
                         (SELECT volume_horaire FROM programme) AS volume,
                         (SELECT string_agg(ordre::text, '' ORDER BY heure_debut) FROM creneau
-                         WHERE jour_semaine = 1) AS slot_order`
+                         WHERE jour_semaine = 1) AS slot_order,
+                        (SELECT COUNT(*) FROM enseignant_matiere)::int AS qualifications,
+                        (SELECT poids FROM contrainte WHERE code = 'REPARTITION_EQUILIBREE') AS weight`
             );
             assert.deepEqual(rows[0], {
                 classes: 1, teachers: 2, slots: 33, absence: 'Formation/hebdo',
-                replacement: 'propose', volume: 4, slot_order: '1234567'
+                replacement: 'propose', volume: 4, slot_order: '1234567',
+                qualifications: 1, weight: 7
             });
+
+            // La base refuse elle-même un enseignant non habilité
+            await assert.rejects(
+                client.query(`INSERT INTO seance (version_id, classe_id, matiere_id, enseignant_id, salle_id, creneau_id)
+                              VALUES (1, 1, 1, 2, 1, 2)`),
+                { constraint: 'seance_habilitation_fkey' }
+            );
+
+            // Remis aux valeurs d'une base neuve pour comparer le reste
+            await client.query(`UPDATE contrainte SET poids = 3, description = 'Les heures d''une classe sont étalées sur la semaine'
+                                WHERE code = 'REPARTITION_EQUILIBREE'`);
             return describe(client);
         })
     ]);

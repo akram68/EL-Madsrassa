@@ -4,17 +4,16 @@ const { HttpError } = require('../utils/http-error');
 const { text, integer, boolean, oneOf, time, id: parseId } = require('../utils/validate');
 const { currentSchoolYear } = require('../utils/calendar');
 const { withTransaction } = require('../utils/transaction');
-const { allow } = require('../middleware/auth');
+const { managers, MANAGERS } = require('../middleware/auth');
 const { SLOT, loadReferentiel } = require('../services/referentiel');
 
 const router = express.Router();
-const managers = allow('administration');
 
 const ROOM_TYPES = ['classe', 'laboratoire', 'informatique', 'gymnase'];
 
 router.get('/referentiel', async (req, res) => {
     const ref = await loadReferentiel(pool);
-    if (req.user.role === 'administration') return res.json(ref);
+    if (MANAGERS.includes(req.user.role)) return res.json(ref);
 
     // Les autres rôles ne reçoivent ni les emails ni les indisponibilités des collègues
     const mine = ref.enseignants.find((item) => item.utilisateur_id === req.user.id)?.id;
@@ -62,8 +61,7 @@ async function readTeacher(client, body, id) {
 
     if (id) {
         const { rows } = await client.query(
-            `SELECT 1 FROM seance s JOIN version_emploi v ON v.id = s.version_id AND v.statut <> 'archive'
-             WHERE s.enseignant_id = $1 AND s.matiere_id <> ALL($2) LIMIT 1`,
+            'SELECT 1 FROM seance WHERE enseignant_id = $1 AND matiere_id <> ALL($2) LIMIT 1',
             [id, subjectIds]
         );
         if (rows.length > 0) throw new HttpError(409, 'Une matière retirée est encore utilisée par des séances');

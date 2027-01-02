@@ -20,7 +20,7 @@ function withTimetableLock(work) {
     });
 }
 
-const versionToApi = (version, score) => ({
+const versionToApi = (version, score, { seanceCount = null, slowdown = null } = {}) => ({
     id: version.id,
     numero: version.numero_version,
     libelle: version.nom,
@@ -28,6 +28,9 @@ const versionToApi = (version, score) => ({
     mode_creation: version.mode_creation,
     score_qualite: score,
     duree_generation_ms: version.duree_generation_ms,
+    nb_seances: seanceCount,
+    // Rapport avec le temps habituel si la génération a nettement ralenti, sinon null
+    ralentissement: slowdown,
     cree_par: version.cree_par,
     created_at: version.date_creation,
     published_at: version.date_publication

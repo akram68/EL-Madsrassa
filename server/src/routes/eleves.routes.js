@@ -4,13 +4,13 @@ const { HttpError } = require('../utils/http-error');
 const { text, isEmail, id: parseId } = require('../utils/validate');
 const { currentSchoolYear } = require('../utils/calendar');
 const { withTransaction } = require('../utils/transaction');
-const { allow } = require('../middleware/auth');
+const { managers } = require('../middleware/auth');
 const { NO_PASSWORD } = require('../services/auth');
 const { createAccount } = require('../services/comptes');
 const { log } = require('../services/journal');
 
 const router = express.Router();
-router.use(allow('administration'));
+router.use(managers);
 
 router.get('/', async (req, res) => {
     const { rows } = await pool.query(

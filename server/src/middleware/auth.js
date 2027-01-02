@@ -19,4 +19,8 @@ const allow = (...roles) => (req, res, next) => {
     next();
 };
 
-module.exports = { authenticate, allow };
+// La direction a les mêmes droits que l'administration
+const MANAGERS = ['administration', 'direction'];
+const managers = allow(...MANAGERS);
+
+module.exports = { authenticate, allow, MANAGERS, managers };

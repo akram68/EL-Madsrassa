@@ -15,7 +15,7 @@ const readSeance = (body, current = {}) => Object.fromEntries(
 
 async function assertPlaceable(db, versionId, seance) {
     const conflict = findConflict(seance, await listSeances(db, versionId), await loadReferentiel(db));
-    if (conflict) throw new HttpError(409, conflict);
+    if (conflict) throw new HttpError(409, conflict.message, { contrainte: conflict.code });
 }
 
 async function findSeance(db, id) {
