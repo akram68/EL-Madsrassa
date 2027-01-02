@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS matiere (
     code VARCHAR(20) UNIQUE,
     type_salle_requise VARCHAR(30) DEFAULT 'classe'
         CHECK (type_salle_requise IN
-        ('classe', 'laboratoire', 'informatique', 'gymnase'))
+        ('classe', 'laboratoire', 'informatique', 'gymnase')),
+    details TEXT
 );
 
 CREATE TABLE IF NOT EXISTS enseignant (
@@ -39,8 +40,14 @@ CREATE TABLE IF NOT EXISTS enseignant (
     telephone VARCHAR(30),
     volume_service_max INTEGER NOT NULL DEFAULT 20
         CHECK (volume_service_max > 0),
-    actif BOOLEAN DEFAULT TRUE
+    actif BOOLEAN DEFAULT TRUE,
+    details TEXT
 );
+
+-- Enseignant principal d'une classe (ajouté ici car enseignant est créé après classe)
+ALTER TABLE classe
+    ADD COLUMN IF NOT EXISTS enseignant_principal_id INTEGER
+        REFERENCES enseignant(id) ON DELETE SET NULL;
 
 -- Matières enseignées par chaque enseignant
 CREATE TABLE IF NOT EXISTS enseignant_matiere (
@@ -66,7 +73,8 @@ CREATE TABLE IF NOT EXISTS salle (
         CHECK (type_salle IN
         ('classe', 'laboratoire', 'informatique', 'gymnase')),
     capacite INTEGER NOT NULL CHECK (capacite > 0),
-    disponible BOOLEAN DEFAULT TRUE
+    disponible BOOLEAN DEFAULT TRUE,
+    equipements TEXT
 );
 
 -- 4. JOURS ET CRENEAUX HORAIRES
@@ -103,7 +111,10 @@ CREATE TABLE IF NOT EXISTS indisponibilite (
         REFERENCES creneau(id) ON DELETE CASCADE,
     motif TEXT,
     date_declaration TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (enseignant_id, creneau_id)
+    -- NULL = indisponibilité valable chaque semaine
+    date_absence DATE,
+    CONSTRAINT indisponibilite_enseignant_creneau_date_key
+        UNIQUE NULLS NOT DISTINCT (enseignant_id, creneau_id, date_absence)
 );
 
 -- 6. VERSIONS DES EMPLOIS DU TEMPS
@@ -169,6 +180,7 @@ CREATE TABLE IF NOT EXISTS remplacement (
     statut VARCHAR(20) DEFAULT 'propose'
         CHECK (statut IN ('propose', 'accepte', 'refuse', 'termine')),
     date_creation TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    date_remplacement DATE,
     CHECK (enseignant_absent_id <> enseignant_remplacant_id)
 );
 
