@@ -1,10 +1,10 @@
 const express = require('express');
-const { allow } = require('../middleware/auth');
+const { managers } = require('../middleware/auth');
 const { updateSeance, deleteSeance } = require('../services/seances');
 const { withTimetableLock } = require('../services/versions');
 
 const router = express.Router();
-router.use(allow('administration'));
+router.use(managers);
 
 router.put('/:id', async (req, res) => {
     res.json(await withTimetableLock((client) => updateSeance(client, req.params.id, req.body)));

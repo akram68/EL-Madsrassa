@@ -5,7 +5,7 @@ const { text, newPassword, id: parseId } = require('../utils/validate');
 const { withTransaction } = require('../utils/transaction');
 const { allow } = require('../middleware/auth');
 const { hashPassword, verifyPassword } = require('../services/auth');
-const { readIdentity, updateIdentity, findTeacher } = require('../services/comptes');
+const { readIdentity, updateIdentity, findTeacher, listChildren } = require('../services/comptes');
 const { findPublished, listSeances, versionToApi } = require('../services/versions');
 
 const router = express.Router();
@@ -31,8 +31,27 @@ router.put('/password', async (req, res) => {
     res.json({ ok: true });
 });
 
-// Cours de la version publiée qui concernent l'enseignant ou la classe de l'élève
-router.get('/emploi-du-temps', allow('enseignant', 'eleve'), async (req, res) => {
+// Enfants suivis par un parent
+router.get('/enfants', allow('parent'), async (req, res) => {
+    res.json(await listChildren(pool, req.user.id));
+});
+
+// Classe consultée : celle de l'élève, ou celle de l'enfant choisi par le parent (?eleve_id=)
+async function findViewedClass(user, eleveId) {
+    if (user.role === 'eleve') {
+        const { rows } = await pool.query('SELECT classe_id FROM eleve WHERE utilisateur_id = $1', [user.id]);
+        return rows[0]?.classe_id;
+    }
+
+    const children = await listChildren(pool, user.id);
+    if (eleveId === undefined) return children[0]?.classe_id;
+    const child = children.find((item) => item.id === parseId(eleveId, 'Élève'));
+    if (!child) throw new HttpError(403, 'Cet élève n’est pas rattaché à votre compte');
+    return child.classe_id;
+}
+
+// Cours de la version publiée qui concernent l'enseignant, l'élève ou l'enfant du parent
+router.get('/emploi-du-temps', allow('enseignant', 'eleve', 'parent'), async (req, res) => {
     const version = await findPublished(pool);
     if (!version) return res.json({ version: null, seances: [] });
 
@@ -41,8 +60,8 @@ router.get('/emploi-du-temps', allow('enseignant', 'eleve'), async (req, res) =>
         const teacher = await findTeacher(pool, req.user.id);
         concerns = (seance) => seance.enseignant_id === teacher.id;
     } else {
-        const { rows } = await pool.query('SELECT classe_id FROM eleve WHERE utilisateur_id = $1', [req.user.id]);
-        concerns = (seance) => seance.classe_id === rows[0]?.classe_id;
+        const classeId = await findViewedClass(req.user, req.query.eleve_id);
+        concerns = (seance) => seance.classe_id === classeId;
     }
 
     const seances = await listSeances(pool, version.id);

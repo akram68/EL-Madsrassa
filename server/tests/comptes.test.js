@@ -3,14 +3,14 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { startTestApi } = require('./helpers');
 
-let api; let admin; let gestion; let prof; let eleve;
+let api; let admin; let gestion; let direction; let prof; let eleve; let parent;
 before(async () => {
     api = await startTestApi();
     const { seed, DEMO_PASSWORD } = require('../scripts/seed');
-    assert.deepEqual(await seed(), { data: true, accounts: true });
-    assert.deepEqual(await seed(), { data: false, accounts: false }, 'un second remplissage ne doit rien modifier');
-    [admin, gestion, prof, eleve] = await Promise.all(
-        ['admin', 'administration', 'enseignant', 'eleve'].map((name) => api.login(`${name}@demo.fr`, DEMO_PASSWORD))
+    assert.deepEqual(await seed(), { data: true, accounts: 11 });
+    assert.deepEqual(await seed(), { data: false, accounts: 0 }, 'un second remplissage ne doit rien modifier');
+    [admin, gestion, direction, prof, eleve, parent] = await Promise.all(
+        ['admin', 'administration', 'direction', 'enseignant', 'eleve', 'parent'].map((name) => api.login(`${name}@demo.fr`, DEMO_PASSWORD))
     );
 });
 after(async () => { await api?.stop(); });
@@ -46,7 +46,10 @@ test('chaque rôle est limité à ses routes', async () => {
         [prof, 'get', '/eleves'], [eleve, 'post', '/eleves/import'],
         [prof, 'put', '/seances/1'], [eleve, 'get', '/remplacements'], [admin, 'get', '/remplacements'],
         [prof, 'get', '/remplacements/1/candidats'],
-        [gestion, 'get', '/me/emploi-du-temps'], [eleve, 'put', '/me/indisponibilites']
+        [gestion, 'get', '/me/emploi-du-temps'], [eleve, 'put', '/me/indisponibilites'],
+        [parent, 'get', '/versions'], [parent, 'get', '/remplacements'], [parent, 'put', '/seances/1'],
+        [eleve, 'get', '/me/enfants'], [prof, 'put', '/contraintes/1'], [admin, 'put', '/contraintes/1'],
+        [direction, 'get', '/audit']
     ];
     for (const [client, method, path] of forbidden) {
         const { status } = await client[method](path, {});
@@ -92,13 +95,54 @@ test('inscription : toujours élève, même si un autre rôle est envoyé', asyn
     await refused(501, /pas disponible/, api.anonymous.post('/auth/forgot-password', { email: 'admin@demo.fr' }));
 });
 
-test('comptes : l’administrateur gère l’administration, qui gère enseignants et élèves', async () => {
+test('direction : mêmes droits que l’administration', async () => {
+    for (const path of ['/versions', '/utilisateurs', '/eleves', '/remplacements']) {
+        assert.equal((await direction.get(path)).status, 200, path);
+    }
+    const level = await direction.post('/niveaux', { nom: 'Essai direction', ordre: 9 });
+    assert.equal(level.status, 201);
+    assert.equal((await direction.remove(`/niveaux/${level.body.id}`)).status, 200);
+    assert.ok((await direction.get('/referentiel')).body.enseignants.every((item) => item.email));
+});
+
+test('parent : ne consulte que ses enfants', async () => {
+    const [child] = (await parent.get('/me/enfants')).body;
+    assert.equal(child.prenom, 'Amine');
+    assert.equal((await parent.get(`/me/emploi-du-temps?eleve_id=${child.id}`)).status, 200);
+
+    const ref = (await gestion.get('/referentiel')).body;
+    const other = ref.classes.find((item) => item.id !== child.classe_id);
+    const sister = await gestion.post('/utilisateurs', {
+        nom: 'Saadi', prenom: 'Lina', email: 'lina.saadi@demo.fr', mot_de_passe: 'motdepasse', role: 'eleve', classe_id: other.id
+    });
+    const sisterId = (await gestion.get('/eleves')).body.find((item) => item.utilisateur_id === sister.body.id).id;
+
+    // Il faut une version publiée pour que la classe soit recherchée
+    const version = (await gestion.post('/versions', { mode_creation: 'automatique', libelle: '' })).body;
+    assert.equal((await gestion.post(`/versions/${version.id}/publier`)).status, 200);
+    await refused(403, /pas rattaché/, parent.get(`/me/emploi-du-temps?eleve_id=${sisterId}`));
+    const classesSeen = async (path) => new Set((await parent.get(path)).body.seances.map((item) => item.classe_id));
+    assert.deepEqual(await classesSeen('/me/emploi-du-temps'), new Set([child.classe_id]));
+    assert.match((await parent.get('/notifications')).body[0].message, /publié/);
+
+    // L'administration rattache le deuxième enfant
+    const account = (await gestion.get('/utilisateurs')).body.find((item) => item.email === 'parent@demo.fr');
+    assert.deepEqual(account.eleve_ids, [child.id]);
+    const identity = { nom: account.nom, prenom: account.prenom, email: account.email };
+    await refused(400, /au moins un élève/, gestion.put(`/utilisateurs/${account.id}`, { ...identity, eleve_ids: [] }));
+    assert.equal((await gestion.put(`/utilisateurs/${account.id}`, { ...identity, eleve_ids: [child.id, sisterId] })).status, 200);
+    assert.deepEqual(await classesSeen(`/me/emploi-du-temps?eleve_id=${sisterId}`), new Set([other.id]));
+    await refused(400, /au moins un élève/, gestion.post('/utilisateurs', { ...identity, email: 'p2@demo.fr', mot_de_passe: 'motdepasse', role: 'parent' }));
+});
+
+test('comptes : l’administrateur gère l’administration et la direction, qui gèrent les autres', async () => {
     const form = { nom: 'Kaci', prenom: 'Sonia', email: 'sonia@demo.fr', mot_de_passe: 'motdepasse' };
-    const created = await admin.post('/utilisateurs', { ...form, role: 'administrateur' });
+    await refused(400, /Rôle/, admin.post('/utilisateurs', { ...form, role: 'administrateur' }));
+    const created = await admin.post('/utilisateurs', { ...form, role: 'administration' });
     assert.equal(created.status, 201);
     assert.equal(created.body.role, 'administration');
-    assert.ok((await admin.get('/utilisateurs')).body.every((item) => item.role === 'administration'));
-    assert.ok((await gestion.get('/utilisateurs')).body.every((item) => ['enseignant', 'eleve'].includes(item.role)));
+    assert.ok((await admin.get('/utilisateurs')).body.every((item) => ['administration', 'direction'].includes(item.role)));
+    assert.ok((await gestion.get('/utilisateurs')).body.every((item) => ['enseignant', 'eleve', 'parent'].includes(item.role)));
 
     await refused(400, /Rôle/, gestion.post('/utilisateurs', { ...form, email: 'x@demo.fr', role: 'administrateur' }));
     await refused(403, /ne relève pas/, gestion.post(`/utilisateurs/${admin.user.id}/reset-password`));

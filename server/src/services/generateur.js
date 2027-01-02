@@ -1,4 +1,4 @@
-const { missingVolumes, computeScore } = require('./regles');
+const { missingVolumes, computeScore, weightOf } = require('./regles');
 
 const ATTEMPTS = 30;
 
@@ -23,22 +23,28 @@ function buildProblem(ref) {
                 && (!room.capacite || !classe.effectif || room.capacite >= classe.effectif))
         };
     });
-    return { slots, unavailable, courses };
+    // Plus une préférence pèse lourd, plus elle écarte un placement ; 0 si elle est désactivée
+    const weights = {
+        consecutive: weightOf(ref, 'HEURES_CONSECUTIVES') * 7.5,
+        morning: weightOf(ref, 'MATIERES_EXIGEANTES_MATIN') * 6,
+        balance: weightOf(ref, 'REPARTITION_EQUILIBREE') * 0.7
+    };
+    return { slots, unavailable, courses, weights };
 }
 
 const count = (map, key) => map.get(key) ?? 0;
 const increment = (map, key, by = 1) => map.set(key, count(map, key) + by);
 
 // Préférences pédagogiques : plus le score est haut, meilleur est le placement
-function scorePlacement(state, course, slot, teacher, usualTeacher) {
+function scorePlacement(state, weights, course, slot, teacher, usualTeacher) {
     const sameDay = count(state.courseDay, `${course.classeId}|${course.matiereId}|${slot.jour}`);
     let score = Math.random();
 
     score -= sameDay * 6;                                                     // étaler la matière sur la semaine
-    if (sameDay >= 2) score -= 30;                                            // éviter plus de deux heures par jour
-    score -= count(state.classDay, `${course.classeId}|${slot.jour}`) * 2;    // équilibrer les journées
+    if (sameDay >= 2) score -= weights.consecutive;                           // pas plus de deux heures de suite
+    score -= count(state.classDay, `${course.classeId}|${slot.jour}`) * weights.balance; // équilibrer les journées
     score -= slot.ordre * 0.5;                                                // commencer tôt, limiter les trous
-    if (course.demanding && slot.demi_journee === 'apres_midi') score -= 12;  // matières exigeantes le matin
+    if (course.demanding && slot.demi_journee === 'apres_midi') score -= weights.morning;
 
     if (usualTeacher) {
         if (usualTeacher !== teacher.id) score -= 20;                         // garder le même enseignant
@@ -51,7 +57,7 @@ function scorePlacement(state, course, slot, teacher, usualTeacher) {
     return score;
 }
 
-function findPlacement(state, { slots, unavailable }, course) {
+function findPlacement(state, { slots, unavailable, weights }, course) {
     const usualTeacher = state.courseTeacher.get(course);
     let best = null;
 
@@ -67,7 +73,7 @@ function findPlacement(state, { slots, unavailable }, course) {
                 || unavailable.has(`${teacher.id}@${slot.id}`)
                 || count(state.load, teacher.id) >= teacher.volume_service_hebdo) continue;
 
-            const score = scorePlacement(state, course, slot, teacher, usualTeacher);
+            const score = scorePlacement(state, weights, course, slot, teacher, usualTeacher);
             if (!best || score > best.score) best = { score, slot, teacher, room };
         }
     }

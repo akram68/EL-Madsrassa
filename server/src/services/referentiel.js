@@ -4,6 +4,7 @@ const { currentSchoolYear } = require('../utils/calendar');
 const SLOT = `id, jour_semaine AS jour, to_char(heure_debut, 'HH24:MI') AS heure_debut,
     to_char(heure_fin, 'HH24:MI') AS heure_fin, ordre, type_creneau = 'pause' AS est_pause,
     periode AS demi_journee`;
+const CONTRAINTE = 'id, code, nom, description, type_contrainte AS type, poids, active';
 
 // Tout ce qu'il faut pour afficher et contrôler un emploi du temps de l'année en cours
 async function loadReferentiel(db) {
@@ -35,8 +36,11 @@ async function loadReferentiel(db) {
         indisponibilites: await rows(
             `SELECT id, enseignant_id, creneau_id, motif FROM indisponibilite
              WHERE date_absence IS NULL ORDER BY id`
+        ),
+        contraintes: await rows(
+            `SELECT ${CONTRAINTE} FROM contrainte WHERE code IS NOT NULL ORDER BY type_contrainte, id`
         )
     };
 }
 
-module.exports = { SLOT, loadReferentiel };
+module.exports = { SLOT, CONTRAINTE, loadReferentiel };
