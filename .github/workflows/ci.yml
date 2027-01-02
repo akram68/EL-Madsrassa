@@ -23,23 +23,38 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: client/package-lock.json
+          cache-dependency-path: smarttimetable-frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
-        working-directory: client
+        working-directory: smarttimetable-frontend
 
-      - name: Run ESLint
-        run: npm run lint
-        working-directory: client
+      - name: Run tests
+        run: npm test
+        working-directory: smarttimetable-frontend
 
-      - name: Build frontend
+      - name: Check types and build frontend
         run: npm run build
-        working-directory: client
+        working-directory: smarttimetable-frontend
 
   backend:
     name: Backend checks
     runs-on: ubuntu-latest
+
+    # Base jetable, utilisée seulement par les tests
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout repository
@@ -57,23 +72,47 @@ jobs:
         working-directory: server
 
       - name: Check JavaScript syntax
-        run: find src -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
+        run: find src scripts -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
         working-directory: server
+
+      - name: Run tests
+        run: npm test
+        working-directory: server
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: test
+          DB_PASSWORD: test
 
   docker:
     name: Docker build
     needs: [frontend, backend]
     runs-on: ubuntu-latest
 
+    env:
+      POSTGRES_DB: smarttimetable
+      POSTGRES_USER: smarttimetable
+      POSTGRES_PASSWORD: ci-only
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build frontend image
-        run: docker build -t smarttimetable-client:ci ./client
+      - name: Build images and start the application
+        run: docker compose up -d --build --wait --wait-timeout 180
 
-      - name: Build backend image
-        run: docker build -t smarttimetable-server:ci ./server
+      # Traverse nginx, l'API et PostgreSQL, sur une base créée par les migrations
+      - name: Check login through the frontend
+        run: |
+          docker compose exec -T server npm run db:seed
+          curl --fail --silent --show-error http://localhost:8080/login > /dev/null
+          curl --fail --silent --show-error http://localhost:8080/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"admin@demo.fr","mot_de_passe":"admin123"}' > /dev/null
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
 
   publish:
     name: Publish images to Docker Hub
@@ -97,7 +136,7 @@ jobs:
       - name: Build and push frontend
         uses: docker/build-push-action@v6
         with:
-          context: ./client
+          context: ./smarttimetable-frontend
           push: true
           tags: |
             akk68/smarttimetable-client:latest
@@ -106,7 +145,8 @@ jobs:
       - name: Build and push backend
         uses: docker/build-push-action@v6
         with:
-          context: ./server
+          context: .
+          file: server/Dockerfile
           push: true
           tags: |
             akk68/smarttimetable-server:latest

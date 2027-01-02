@@ -1,10 +1,9 @@
 const { HttpError } = require('./http-error');
-const { isEmpty } = require('./validate');
 
 // creneau.jour_semaine : 1 = lundi … 7 = dimanche
 const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 
-const dayName = (weekday) => DAYS[weekday - 1];
+const slotLabel = (slot) => `${DAYS[slot.jour - 1]} ${slot.heure_debut}–${slot.heure_fin}`;
 
 // L'année scolaire change en août : janvier 2027 appartient à 2026/2027
 function currentSchoolYear(date = new Date()) {
@@ -13,24 +12,9 @@ function currentSchoolYear(date = new Date()) {
     return `${start}/${start + 1}`;
 }
 
-// Accepte « Lundi » (formulaire) ou l'index 0-6 (champ `day` du calendrier)
-function weekdayFromDay(value) {
-    if (isEmpty(value)) throw new HttpError(400, 'Jour : champ obligatoire');
-
-    const clean = String(value).trim().toLowerCase();
-    const index = /^[0-6]$/.test(clean)
-        ? Number(clean)
-        : DAYS.findIndex((day) => day.toLowerCase() === clean);
-
-    if (index === -1) throw new HttpError(400, 'Jour : valeur invalide');
-    return index + 1;
-}
-
 // « 2026-12-08 » -> { date: '2026-12-08', weekday: 2 }
 function readDate(value) {
-    if (isEmpty(value)) throw new HttpError(400, 'Date : champ obligatoire');
-
-    const clean = String(value).trim();
+    const clean = String(value ?? '').trim();
     const date = new Date(`${clean}T00:00:00Z`);
 
     // La comparaison rejette aussi les dates inexistantes comme le 31 février
@@ -41,19 +25,7 @@ function readDate(value) {
     return { date: clean, weekday: date.getUTCDay() || 7 };
 }
 
-// Jour courant dans le fuseau du serveur
-function today(now = new Date()) {
-    const pad = (value) => String(value).padStart(2, '0');
-    return {
-        date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
-        weekday: now.getDay() || 7
-    };
-}
+// « 2026-12-08 » -> « 08/12/2026 »
+const frenchDate = (date) => date.split('-').reverse().join('/');
 
-// « 10:15:00 » -> 10.25, format utilisé par la grille du calendrier
-function timeToHours(time) {
-    const [hours, minutes] = time.split(':').map(Number);
-    return hours + minutes / 60;
-}
-
-module.exports = { dayName, currentSchoolYear, weekdayFromDay, readDate, today, timeToHours };
+module.exports = { slotLabel, currentSchoolYear, readDate, frenchDate };

@@ -1,0 +1,7 @@
+# Contexte de server/Dockerfile : uniquement ce que l'image copie
+*
+!server/package.json
+!server/package-lock.json
+!server/src
+!server/scripts
+!database/migrations

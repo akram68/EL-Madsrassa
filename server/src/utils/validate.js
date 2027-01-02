@@ -15,17 +15,15 @@ function text(value, label, { required = false, max = 1000 } = {}) {
     return clean;
 }
 
-// Les formulaires HTML envoient les nombres sous forme de texte
-function number(value, label, { required = false, min = 0, max = MAX_INTEGER, integer = true } = {}) {
+// Les formulaires HTML peuvent envoyer les nombres sous forme de texte
+function integer(value, label, { required = false, min = 0, max = MAX_INTEGER } = {}) {
     if (isEmpty(value)) {
         if (required) throw new HttpError(400, `${label} : champ obligatoire`);
         return null;
     }
 
     const parsed = Number(value);
-    if (!Number.isFinite(parsed) || (integer && !Number.isInteger(parsed))) {
-        throw new HttpError(400, `${label} : nombre ${integer ? 'entier ' : ''}attendu`);
-    }
+    if (!Number.isInteger(parsed)) throw new HttpError(400, `${label} : nombre entier attendu`);
     if (parsed < min || parsed > max) {
         throw new HttpError(400, max === MAX_INTEGER
             ? `${label} : minimum ${min}`
@@ -35,33 +33,41 @@ function number(value, label, { required = false, min = 0, max = MAX_INTEGER, in
 }
 
 function boolean(value, label) {
-    if (value === true || value === 'true') return true;
-    if (value === false || value === 'false') return false;
-    throw new HttpError(400, `${label} : true ou false attendu`);
+    if (typeof value !== 'boolean') throw new HttpError(400, `${label} : true ou false attendu`);
+    return value;
 }
 
-function email(value) {
-    const clean = text(value, 'Email', { max: 150 });
-    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-        throw new HttpError(400, 'Email : adresse invalide');
+function oneOf(value, label, choices) {
+    if (!choices.includes(value)) {
+        throw new HttpError(400, `${label} : valeurs possibles : ${choices.join(', ')}`);
     }
+    return value;
+}
+
+function time(value, label) {
+    const clean = text(value, label, { required: true }).slice(0, 5);
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clean)) throw new HttpError(400, `${label} : format HH:MM attendu`);
     return clean;
 }
 
-// Traduit un libellé du formulaire en valeur SQL. La valeur SQL est aussi acceptée.
-function choice(value, label, labels) {
-    const clean = text(value, label, { required: true });
-    const match = Object.entries(labels)
-        .find(([key, display]) => key === clean || display.toLowerCase() === clean.toLowerCase());
+const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
-    if (!match) {
-        throw new HttpError(400, `${label} : valeurs possibles : ${Object.values(labels).join(', ')}`);
+// Enregistré en minuscules, pour que la connexion ne dépende pas de la casse
+function email(value) {
+    const clean = text(value, 'Email', { required: true, max: 150 }).toLowerCase();
+    if (!isEmail(clean)) throw new HttpError(400, 'Email : adresse invalide');
+    return clean;
+}
+
+// Jamais nettoyé : un espace peut faire partie du mot de passe
+function newPassword(value, label = 'Mot de passe') {
+    if (typeof value !== 'string' || value.length < 8) {
+        throw new HttpError(400, `${label} : au moins 8 caractères`);
     }
-    return match[0];
+    if (value.length > 200) throw new HttpError(400, `${label} : 200 caractères maximum`);
+    return value;
 }
 
-function id(value, label = 'Identifiant') {
-    return number(value, label, { required: true, min: 1 });
-}
+const id = (value, label = 'Identifiant') => integer(value, label, { required: true, min: 1 });
 
-module.exports = { isEmpty, text, number, boolean, email, choice, id };
+module.exports = { isEmpty, text, integer, boolean, oneOf, time, isEmail, email, newPassword, id };

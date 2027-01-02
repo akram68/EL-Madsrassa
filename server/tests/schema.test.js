@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { withEmptyDatabase } = require('./helpers');
+const { applyMigrations } = require('../scripts/init-db');
+const pool = require('../src/config/db');
 
 const DATABASE = path.join(__dirname, '../../database');
 const MIGRATIONS = path.join(DATABASE, 'migrations');
@@ -12,22 +14,23 @@ const read = (...parts) => fs.readFileSync(path.join(...parts), 'utf8');
 async function describe(client) {
     const { rows: columns } = await client.query(
         `SELECT table_name, column_name, data_type, character_maximum_length, is_nullable, column_default
-         FROM information_schema.columns WHERE table_schema = 'public'
+         FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> 'migration'
          ORDER BY table_name, column_name`
     );
     const { rows: constraints } = await client.query(
         `SELECT conrelid::regclass::text AS table_name, conname, pg_get_constraintdef(oid) AS definition
-         FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+         FROM pg_constraint
+         WHERE connamespace = 'public'::regnamespace AND conrelid::regclass::text <> 'migration'
          ORDER BY table_name, conname`
     );
     const { rows: indexes } = await client.query(
-        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY indexname"
+        "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename <> 'migration' ORDER BY indexname"
     );
     return { columns, constraints, indexes };
 }
 
 test('une base existante migrée est identique à schema.sql et garde ses données', async () => {
-    const [initial, ...next] = fs.readdirSync(MIGRATIONS).filter((file) => file.endsWith('.sql')).sort();
+    const files = fs.readdirSync(MIGRATIONS).filter((file) => file.endsWith('.sql')).sort();
 
     const [expected, migrated] = await Promise.all([
         withEmptyDatabase('schema', async (client) => {
@@ -35,11 +38,14 @@ test('une base existante migrée est identique à schema.sql et garde ses donné
             return describe(client);
         }),
         withEmptyDatabase('migration', async (client) => {
-            await client.query(read(MIGRATIONS, initial));
+            // Base créée avant le suivi des migrations : 001 et 002 appliquées, mais pas enregistrées
+            await client.query(read(MIGRATIONS, files[0]));
+            await client.query(read(MIGRATIONS, files[1]));
             await client.query(`
                 INSERT INTO niveau (nom) VALUES ('Collège');
                 INSERT INTO classe (nom, niveau_id, annee_scolaire) VALUES ('6ème A', 1, '2026/2027');
                 INSERT INTO matiere (nom) VALUES ('Français');
+                INSERT INTO classe_matiere VALUES (1, 1, 3.5);
                 INSERT INTO enseignant (prenom, nom) VALUES ('Nadia', 'Benali'), ('Claire', 'Dubois');
                 INSERT INTO salle (nom, type_salle, capacite) VALUES ('Salle 1', 'classe', 30);
                 INSERT INTO indisponibilite (enseignant_id, creneau_id, motif) VALUES (1, 1, 'Formation');
@@ -49,22 +55,27 @@ test('une base existante migrée est identique à schema.sql et garde ses donné
                 INSERT INTO remplacement (seance_id, enseignant_absent_id, enseignant_remplacant_id)
                     VALUES (1, 1, 2);`);
 
-            // Deux passages : relancer les migrations ne doit rien changer
-            for (const file of [...next, initial, ...next]) await client.query(read(MIGRATIONS, file));
+            assert.deepEqual(await applyMigrations(client), files);
+            assert.deepEqual(await applyMigrations(client), [], 'une migration ne doit être appliquée qu’une fois');
 
             const { rows } = await client.query(
                 `SELECT (SELECT COUNT(*) FROM classe)::int AS classes,
                         (SELECT COUNT(*) FROM enseignant)::int AS teachers,
                         (SELECT COUNT(*) FROM creneau)::int AS slots,
                         (SELECT motif || '/' || COALESCE(date_absence::text, 'hebdo') FROM indisponibilite) AS absence,
-                        (SELECT COUNT(*) FROM remplacement)::int AS replacements`
+                        (SELECT statut FROM remplacement) AS replacement,
+                        (SELECT volume_horaire FROM programme) AS volume,
+                        (SELECT string_agg(ordre::text, '' ORDER BY heure_debut) FROM creneau
+                         WHERE jour_semaine = 1) AS slot_order`
             );
             assert.deepEqual(rows[0], {
-                classes: 1, teachers: 2, slots: 33, absence: 'Formation/hebdo', replacements: 1
+                classes: 1, teachers: 2, slots: 33, absence: 'Formation/hebdo',
+                replacement: 'propose', volume: 4, slot_order: '1234567'
             });
             return describe(client);
         })
     ]);
 
     assert.deepEqual(migrated, expected);
+    await pool.end();
 });

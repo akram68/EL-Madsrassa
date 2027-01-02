@@ -1,9 +1,10 @@
 # SmartTimetable — frontend
 
-Gestion des emplois du temps d'une école. Frontend seul, avec une API simulée par MSW.
+Gestion des emplois du temps d'une école. Utilise l'API de `server/`, ou une API simulée par MSW.
 
 ## Installation et lancement
-Node 20 ou plus.
+Node 20 ou plus. Lancez d'abord l'API (voir `server/README.md`) : `/api` est transmis à
+`http://localhost:3000`, ou à l'adresse de la variable `API_URL`.
 
 ```bash
 npm install
@@ -12,7 +13,9 @@ npm test         # tests des règles d'emploi du temps
 npm run build    # vérification TypeScript + build
 ```
 
-## Comptes de démo (mot de passe : `admin123`)
+## Comptes de démo de l'API simulée (mot de passe : `admin123`)
+Avec le vrai backend, voir la liste dans `server/README.md`.
+
 | Email | Rôle |
 |---|---|
 | admin@demo.fr | administrateur |
@@ -23,13 +26,12 @@ npm run build    # vérification TypeScript + build
 
 Les données du mock sont gardées dans `localStorage` (clé `st-mock-db-v1`). Supprimez-la pour repartir de zéro.
 
-## Brancher le vrai backend
+## Travailler sans backend
 Créez `.env.local` :
 ```
-VITE_USE_MOCKS=false
-VITE_API_URL=http://localhost:3000/api
+VITE_USE_MOCKS=true
 ```
-Endpoints attendus : `src/api/README.md`.
+Endpoints de l'API : `src/api/README.md`.
 
 ## Stack
 React 18, Vite, TypeScript, React Router 6, Tailwind, composants style shadcn/ui (Radix), TanStack Query,

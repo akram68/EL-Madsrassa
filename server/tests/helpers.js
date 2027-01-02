@@ -1,4 +1,5 @@
 require('dotenv').config({ quiet: true });
+process.env.JWT_SECRET ??= 'secret-de-test';
 
 const { Client } = require('pg');
 
@@ -45,29 +46,43 @@ async function startTestApi() {
     process.env.DB_NAME = database;
     const pool = require('../src/config/db');
     const app = require('../src/app');
-    const { initDatabase } = require('../scripts/init-db');
-    await initDatabase();
+    const { applyMigrations } = require('../scripts/init-db');
+    await applyMigrations(pool);
 
     const server = app.listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
     const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
 
-    async function call(method, path, body) {
+    async function call(method, path, body, token) {
         const response = await fetch(baseUrl + path, {
             method,
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token && { Authorization: `Bearer ${token}` })
+            },
             body: body === undefined ? undefined : JSON.stringify(body)
         });
         return { status: response.status, body: await response.json() };
     }
 
+    // Client connecté avec un jeton, ou anonyme sans jeton
+    const as = (token) => ({
+        get: (path) => call('GET', path, undefined, token),
+        post: (path, body) => call('POST', path, body, token),
+        put: (path, body) => call('PUT', path, body, token),
+        patch: (path, body) => call('PATCH', path, body, token),
+        remove: (path) => call('DELETE', path, undefined, token)
+    });
+
     return {
         pool,
-        get: (path) => call('GET', path),
-        post: (path, body) => call('POST', path, body),
-        put: (path, body) => call('PUT', path, body),
-        patch: (path, body) => call('PATCH', path, body),
-        remove: (path) => call('DELETE', path),
+        as,
+        anonymous: as(),
+        async login(email, password) {
+            const { status, body } = await call('POST', '/auth/login', { email, mot_de_passe: password });
+            if (status !== 200) throw new Error(`Connexion de ${email} : ${status} ${body.message}`);
+            return { ...as(body.token), token: body.token, user: body.user };
+        },
         async stop() {
             await new Promise((resolve) => server.close(resolve));
             await pool.end();

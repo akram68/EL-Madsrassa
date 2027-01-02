@@ -1,21 +1,25 @@
-// Données de démonstration, avec les noms déjà affichés dans les formulaires.
-// Ne fait rien si la base contient déjà des enseignants, des classes, des matières ou des salles.
+// Données de démonstration, réservées au développement : les mots de passe sont publics.
+// Chaque partie n'est ajoutée que si elle est absente : rien n'est écrasé.
 require('dotenv').config({ quiet: true });
 
 const pool = require('../src/config/db');
 const { withTransaction } = require('../src/utils/transaction');
 const { currentSchoolYear } = require('../src/utils/calendar');
+const { hashPassword } = require('../src/services/auth');
+const { createAccount, updateIdentity } = require('../src/services/comptes');
 
-const DEFAULT_EQUIPMENT = 'Projecteur, tableau';
+const DEMO_PASSWORD = 'admin123';
 
-// [nom, code, type de salle, heures par semaine et par classe]
+const LEVELS = ['Collège', 'Lycée'];
+
+// [nom, code, type de salle, heures par semaine, exigeante]
 const SUBJECTS = [
-    ['Mathématiques', 'MATH', 'classe', 4],
-    ['Français', 'FR', 'classe', 4],
-    ['Sciences', 'SCI', 'laboratoire', 2],
-    ['Histoire-Géo', 'HG', 'classe', 2],
-    ['Anglais', 'EN', 'classe', 2],
-    ['Arts plastiques', 'ART', 'classe', 1]
+    ['Mathématiques', 'MATH', 'classe', 4, true],
+    ['Français', 'FR', 'classe', 4, false],
+    ['Sciences', 'SCI', 'laboratoire', 2, true],
+    ['Histoire-Géo', 'HG', 'classe', 2, false],
+    ['Anglais', 'EN', 'classe', 2, false],
+    ['Arts plastiques', 'ART', 'classe', 1, false]
 ];
 
 const TEACHERS = [
@@ -27,13 +31,14 @@ const TEACHERS = [
     ['Thomas', 'Leroy', ['Mathématiques', 'Arts plastiques']]
 ];
 
+// [nom, niveau, effectif]
 const CLASSES = [
-    ['6ème A', 'Collège', 28, 'Nadia Benali'],
-    ['6ème B', 'Collège', 26, 'Karim Haddad'],
-    ['5ème A', 'Collège', 30, 'Sophie Martin'],
-    ['4ème A', 'Collège', 27, 'Youssef Amrani'],
-    ['3ème A', 'Collège', 29, 'Claire Dubois'],
-    ['2nde A', 'Lycée', 32, 'Thomas Leroy']
+    ['6ème A', 'Collège', 28],
+    ['6ème B', 'Collège', 26],
+    ['5ème A', 'Collège', 30],
+    ['4ème A', 'Collège', 27],
+    ['3ème A', 'Collège', 29],
+    ['2nde A', 'Lycée', 32]
 ];
 
 const ROOMS = [
@@ -42,89 +47,107 @@ const ROOMS = [
     ['Salle 108', 'classe', 32],
     ['Salle 112', 'classe', 32],
     ['Salle 302', 'classe', 32],
-    ['Laboratoire 1', 'laboratoire', 32, 'Paillasses, microscopes'],
-    ['Salle informatique', 'informatique', 32, '32 postes, vidéoprojecteur'],
-    ['Gymnase', 'gymnase', 80, 'Vestiaires, gradins']
-];
-
-const CONSTRAINTS = [
-    ['Un enseignant à la fois', 'Aucun chevauchement pour un enseignant', 'obligatoire', 10],
-    ['Une salle disponible', 'Capacité et équipement compatibles', 'obligatoire', 10],
-    ['Volume horaire matière', 'Respect des heures hebdomadaires', 'obligatoire', 10],
-    ['Pas plus de deux heures consécutives', 'Une même matière', 'preference', 5],
-    ['Répartition équilibrée', 'Sur les cinq jours ouvrés', 'preference', 3]
+    ['Laboratoire 1', 'laboratoire', 32],
+    ['Salle informatique', 'informatique', 32],
+    ['Gymnase', 'gymnase', 80]
 ];
 
 const withoutAccents = (value) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
-async function seed() {
-    return withTransaction(async (client) => {
-        const { rows: [{ filled }] } = await client.query(
-            `SELECT EXISTS (SELECT 1 FROM enseignant) OR EXISTS (SELECT 1 FROM classe)
-                 OR EXISTS (SELECT 1 FROM matiere) OR EXISTS (SELECT 1 FROM salle) AS filled`
+async function seedReferentiel(client) {
+    for (const [index, name] of LEVELS.entries()) {
+        await client.query(
+            'INSERT INTO niveau (nom, ordre) VALUES ($1, $2) ON CONFLICT (nom) DO NOTHING',
+            [name, index + 1]
         );
-        if (filled) return false;
+    }
+    for (const [name, code, roomType, hours, demanding] of SUBJECTS) {
+        const { rows } = await client.query(
+            `INSERT INTO matiere (nom, code, type_salle_requise, exigeante)
+             VALUES ($1, $2, $3, $4) RETURNING id`,
+            [name, code, roomType, demanding]
+        );
+        await client.query(
+            `INSERT INTO programme (niveau_id, matiere_id, volume_horaire)
+             SELECT id, $1, $2 FROM niveau WHERE nom = ANY($3)`,
+            [rows[0].id, hours, LEVELS]
+        );
+    }
+    for (const [firstName, lastName, subjects] of TEACHERS) {
+        const { rows } = await client.query(
+            'INSERT INTO enseignant (prenom, nom, email) VALUES ($1, $2, $3) RETURNING id',
+            [firstName, lastName, `${withoutAccents(firstName)}.${withoutAccents(lastName)}@example.com`]
+        );
+        await client.query(
+            `INSERT INTO enseignant_matiere (enseignant_id, matiere_id)
+             SELECT $1, id FROM matiere WHERE nom = ANY($2)`,
+            [rows[0].id, subjects]
+        );
+    }
+    for (const [name, level, students] of CLASSES) {
+        await client.query(
+            `INSERT INTO classe (nom, niveau_id, annee_scolaire, effectif)
+             SELECT $1, id, $2, $3 FROM niveau WHERE nom = $4`,
+            [name, currentSchoolYear(), students, level]
+        );
+    }
+    for (const room of ROOMS) {
+        await client.query('INSERT INTO salle (nom, type_salle, capacite) VALUES ($1, $2, $3)', room);
+    }
+}
 
-        for (const [name, code, roomType] of SUBJECTS) {
-            await client.query(
-                'INSERT INTO matiere (nom, code, type_salle_requise) VALUES ($1, $2, $3)',
-                [name, code, roomType]
-            );
-        }
+// Comptes de smarttimetable-frontend/README.md, plus un compte par enseignant existant
+async function seedAccounts(client, passwordHash) {
+    const create = (prenom, nom, email, role, classeId) => createAccount(client, {
+        prenom, nom, email, role, classeId, passwordHash
+    });
 
-        for (const [firstName, lastName, subjects] of TEACHERS) {
-            const { rows } = await client.query(
-                'INSERT INTO enseignant (prenom, nom, email) VALUES ($1, $2, $3) RETURNING id',
-                [firstName, lastName, `${withoutAccents(firstName)}.${withoutAccents(lastName)}@example.com`]
-            );
-            await client.query(
-                `INSERT INTO enseignant_matiere (enseignant_id, matiere_id)
-                 SELECT $1, id FROM matiere WHERE nom = ANY($2)`,
-                [rows[0].id, subjects]
-            );
-        }
+    await create('Admin', 'Système', 'admin@demo.fr', 'administrateur');
+    await create('Samira', 'Haddad', 'administration@demo.fr', 'administration');
 
-        for (const [name, level, students, headTeacher] of CLASSES) {
-            await client.query('INSERT INTO niveau (nom) VALUES ($1) ON CONFLICT (nom) DO NOTHING', [level]);
-            await client.query(
-                `INSERT INTO classe (nom, niveau_id, annee_scolaire, effectif, enseignant_principal_id)
-                 SELECT $1, n.id, $2, $3, e.id FROM niveau n, enseignant e
-                 WHERE n.nom = $4 AND e.prenom || ' ' || e.nom = $5`,
-                [name, currentSchoolYear(), students, level, headTeacher]
-            );
-        }
+    const { rows: teachers } = await client.query(
+        'SELECT id, prenom, nom, email FROM enseignant WHERE utilisateur_id IS NULL ORDER BY id'
+    );
+    for (const [index, teacher] of teachers.entries()) {
+        const email = index === 0
+            ? 'enseignant@demo.fr'
+            : (teacher.email ?? `enseignant${teacher.id}@demo.fr`).toLowerCase();
+        const account = await create(teacher.prenom, teacher.nom, email, 'enseignant');
+        await client.query('UPDATE enseignant SET utilisateur_id = $1 WHERE id = $2', [account.id, teacher.id]);
+        await updateIdentity(client, account.id, account);
+    }
 
-        for (const [name, , , hours] of SUBJECTS) {
-            await client.query(
-                `INSERT INTO classe_matiere (classe_id, matiere_id, volume_horaire_hebdo)
-                 SELECT c.id, m.id, $2 FROM classe c CROSS JOIN matiere m WHERE m.nom = $1`,
-                [name, hours]
-            );
-        }
+    const { rows: [classe] } = await client.query(
+        'SELECT id FROM classe WHERE annee_scolaire = $1 ORDER BY id LIMIT 1',
+        [currentSchoolYear()]
+    );
+    if (classe) await create('Amine', 'Saadi', 'eleve@demo.fr', 'eleve', classe.id);
+}
 
-        for (const [name, type, capacity, equipment = DEFAULT_EQUIPMENT] of ROOMS) {
-            await client.query(
-                'INSERT INTO salle (nom, type_salle, capacite, equipements) VALUES ($1, $2, $3, $4)',
-                [name, type, capacity, equipment]
-            );
-        }
+async function seed() {
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('les comptes de démonstration sont interdits en production');
+    }
+    const passwordHash = await hashPassword(DEMO_PASSWORD);
 
-        for (const constraint of CONSTRAINTS) {
-            await client.query(
-                `INSERT INTO contrainte (nom, description, type_contrainte, poids)
-                 VALUES ($1, $2, $3, $4)`,
-                constraint
-            );
-        }
-        return true;
+    return withTransaction(async (client) => {
+        const { rows: [state] } = await client.query(
+            `SELECT EXISTS (SELECT 1 FROM enseignant) OR EXISTS (SELECT 1 FROM classe)
+                 OR EXISTS (SELECT 1 FROM matiere) OR EXISTS (SELECT 1 FROM salle) AS has_data,
+                 EXISTS (SELECT 1 FROM utilisateur) AS has_accounts`
+        );
+        if (!state.has_data) await seedReferentiel(client);
+        if (!state.has_accounts) await seedAccounts(client, passwordHash);
+        return { data: !state.has_data, accounts: !state.has_accounts };
     });
 }
 
 if (require.main === module) {
     seed()
-        .then((inserted) => console.log(inserted
-            ? 'Données de démonstration ajoutées.'
-            : 'La base contient déjà des données : rien n’a été modifié.'))
+        .then(({ data, accounts }) => {
+            console.log(data ? 'Classes, matières, enseignants et salles ajoutés.' : 'Référentiels déjà présents : inchangés.');
+            console.log(accounts ? 'Comptes de démonstration ajoutés (voir server/README.md).' : 'Comptes déjà présents : inchangés.');
+        })
         .catch((error) => {
             console.error('Échec du remplissage :', error.message || error.code);
             process.exitCode = 1;
@@ -132,4 +155,4 @@ if (require.main === module) {
         .finally(() => pool.end());
 }
 
-module.exports = { seed };
+module.exports = { seed, DEMO_PASSWORD };

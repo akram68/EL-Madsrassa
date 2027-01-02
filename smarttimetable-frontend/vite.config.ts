@@ -5,4 +5,6 @@ import { fileURLToPath, URL } from 'node:url';
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  // En développement, /api est transmis au backend de server/
+  server: { proxy: { '/api': process.env.API_URL || 'http://localhost:3000' } },
 });

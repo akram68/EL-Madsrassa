@@ -2,7 +2,7 @@
 
 Base : `/api` (ou `VITE_API_URL`). JSON. Authentification : `Authorization: Bearer <JWT>`.
 Erreurs : statut HTTP + `{ "message": "..." }` (affiché tel quel à l'utilisateur).
-La référence exécutable est `src/mocks/handlers.ts`.
+Implémentée dans `server/` (différences notées dans `server/README.md`) et simulée dans `src/mocks/handlers.ts`.
 
 Rôles : **A** administrateur, **G** administration (gestion), **E** enseignant, **L** élève, **\*** connecté.
 

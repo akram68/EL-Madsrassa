@@ -2,24 +2,33 @@ const { HttpError } = require('../utils/http-error');
 
 // Messages lisibles pour les contraintes UNIQUE de database/schema.sql
 const UNIQUE_MESSAGES = {
+    utilisateur_email_key: 'Cet email est déjà utilisé',
+    enseignant_email_key: 'Cet email est déjà utilisé par un autre enseignant',
+    enseignant_utilisateur_id_key: 'Ce compte a déjà une fiche enseignant',
+    niveau_nom_key: 'Ce niveau existe déjà',
     classe_nom_annee_scolaire_key: 'Cette classe existe déjà pour cette année scolaire',
     matiere_nom_key: 'Cette matière existe déjà',
     matiere_code_key: 'Ce code matière est déjà utilisé',
-    enseignant_email_key: 'Cet email est déjà utilisé par un autre enseignant',
     salle_nom_key: 'Cette salle existe déjà',
+    creneau_jour_ordre_key: 'Cet ordre est déjà pris ce jour-là',
+    creneau_jour_debut_key: 'Un créneau commence déjà à cette heure ce jour-là',
+    creneau_jour_semaine_heure_debut_heure_fin_key: 'Ce créneau existe déjà',
     seance_version_id_classe_id_creneau_id_key: 'Cette classe a déjà un cours sur ce créneau',
     seance_version_id_enseignant_id_creneau_id_key: 'Cet enseignant a déjà un cours sur ce créneau',
-    seance_version_id_salle_id_creneau_id_key: 'Cette salle est déjà occupée sur ce créneau'
+    seance_version_id_salle_id_creneau_id_key: 'Cette salle est déjà occupée sur ce créneau',
+    uq_remplacement_actif: 'Absence déjà déclarée pour cette séance'
 };
 
 const DATABASE_DOWN = new Set(['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', '57P03']);
 
-function fromDatabaseError(error) {
+function fromDatabaseError(error, method) {
     switch (error.code) {
         case '23505':
             return new HttpError(409, UNIQUE_MESSAGES[error.constraint] || 'Cet élément existe déjà');
         case '23503':
-            return new HttpError(409, 'Cet élément est utilisé ailleurs (cours, classe…) et ne peut pas être supprimé');
+            return method === 'DELETE'
+                ? new HttpError(409, 'Suppression impossible : cet élément est encore utilisé')
+                : new HttpError(400, 'Un élément choisi n’existe pas ou plus');
         case '22001':
         case '22003':
         case '22P02':
@@ -48,7 +57,7 @@ function errorHandler(error, req, res, next) {
         return res.status(400).json({ message: 'JSON invalide' });
     }
 
-    const known = error instanceof HttpError ? error : fromDatabaseError(error);
+    const known = error instanceof HttpError ? error : fromDatabaseError(error, req.method);
 
     if (known) {
         return res.status(known.status).json({ message: known.message, ...known.details });

@@ -9,8 +9,8 @@ import './index.css';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 10_000 } } });
 
 async function start() {
-  // VITE_USE_MOCKS=false pour brancher le vrai backend.
-  if (import.meta.env.VITE_USE_MOCKS !== 'false') {
+  // Le vrai backend par défaut. VITE_USE_MOCKS=true pour travailler sans serveur.
+  if (import.meta.env.VITE_USE_MOCKS === 'true') {
     const { worker } = await import('./mocks/browser');
     await worker.start({ onUnhandledRequest: 'bypass', quiet: true });
   }

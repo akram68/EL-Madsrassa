@@ -1,12 +1,14 @@
 const express = require('express');
 const cors = require('cors');
 
+const { authenticate } = require('./middleware/auth');
 const { notFound, errorHandler } = require('./middleware/errors');
 
 const app = express();
 
 app.use(cors());
-app.use(express.json());
+// L'import CSV d'élèves dépasse la limite par défaut de 100 ko
+app.use(express.json({ limit: '1mb' }));
 
 // Une requête sans corps JSON donne un objet vide plutôt que undefined
 app.use((req, res, next) => {
@@ -14,29 +16,25 @@ app.use((req, res, next) => {
     next();
 });
 
-// Santé du service et de PostgreSQL
+// Routes publiques
 app.use('/api/health', require('./routes/health.routes'));
 app.use('/api/db-health', require('./routes/db-health.routes'));
+app.use('/api/auth', require('./routes/auth.routes'));
+app.use('/api/public', require('./routes/public.routes'));
 
-// Référentiels
-app.use('/api/levels', require('./routes/levels.routes'));
-app.use('/api/classes', require('./routes/classes.routes'));
-app.use('/api/subjects', require('./routes/subjects.routes'));
-app.use('/api/teachers', require('./routes/teachers.routes'));
-app.use('/api/resources', require('./routes/resources.routes'));
-app.use('/api/rooms', require('./routes/rooms.routes'));
-app.use('/api/slots', require('./routes/slots.routes'));
-app.use('/api/constraints', require('./routes/constraints.routes'));
+// Tout ce qui suit demande une session valide
+app.use('/api', authenticate);
 
-// Planification
-app.use('/api/timetable', require('./routes/timetable.routes'));
-app.use('/api/absences', require('./routes/absences.routes'));
-app.use('/api/replacements', require('./routes/replacements.routes'));
-app.use('/api/publications', require('./routes/publications.routes'));
-
-// Indicateurs
-app.use('/api/dashboard', require('./routes/dashboard.routes'));
-app.use('/api/statistics', require('./routes/statistics.routes'));
+app.use('/api/me', require('./routes/me.routes'));
+app.use('/api/utilisateurs', require('./routes/utilisateurs.routes'));
+app.use('/api/audit', require('./routes/audit.routes'));
+app.use('/api/notifications', require('./routes/notifications.routes'));
+app.use('/api/eleves', require('./routes/eleves.routes'));
+app.use('/api/versions', require('./routes/versions.routes'));
+app.use('/api/seances', require('./routes/seances.routes'));
+app.use('/api/remplacements', require('./routes/remplacements.routes'));
+// /referentiel, /programmes, /niveaux, /classes, /matieres, /salles, /creneaux, /enseignants
+app.use('/api', require('./routes/referentiel.routes'));
 
 app.use(notFound);
 app.use(errorHandler);
