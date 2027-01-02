@@ -75,6 +75,11 @@ jobs:
         run: find src scripts -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
         working-directory: server
 
+      # Un test unitaire par contrainte du cahier des charges, sans base de données
+      - name: Test each timetable constraint
+        run: npm run test:contraintes
+        working-directory: server
+
       - name: Run tests
         run: npm test
         working-directory: server
@@ -84,9 +89,36 @@ jobs:
           DB_USER: test
           DB_PASSWORD: test
 
+  performance:
+    name: Generation performance
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository with history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Les deux versions sont mesurées sur la même machine : le résultat est comparable
+      - name: Compare generation time with the previous version
+        env:
+          PREVIOUS: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Nouvelle branche ou lancement manuel : comparaison avec develop
+          if ! git cat-file -e "$PREVIOUS^{commit}" 2>/dev/null; then
+            PREVIOUS=origin/develop
+          fi
+          git worktree add --detach "$RUNNER_TEMP/previous" "$PREVIOUS"
+          node server/scripts/bench-generation.js "$RUNNER_TEMP/previous/server"
+
   docker:
     name: Docker build
-    needs: [frontend, backend]
+    needs: [frontend, backend, performance]
     runs-on: ubuntu-latest
 
     env:

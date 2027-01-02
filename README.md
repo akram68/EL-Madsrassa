@@ -13,6 +13,7 @@ SmartTimetable/
 │   ├── schema.sql          # Schéma complet de la base
 │   └── migrations/         # Scripts SQL appliqués au démarrage
 ├── client/                 # Ancien frontend, qui n'est plus déployé
+├── docs/videos/            # Démonstration filmée de chaque fonctionnalité
 ├── .github/
 │   └── workflows/
 │       └── ci.yml          # Pipeline CI/CD
@@ -144,17 +145,21 @@ Le pipeline est défini dans :
 
 `.github/workflows/ci.yml`
 
-Il comporte quatre jobs :
+Il comporte cinq jobs :
 
 ### Frontend checks
 - Installation des dépendances avec `npm ci`.
-- Tests des règles d'emploi du temps.
+- Tests des règles d'emploi du temps, et de leur parité avec celles de l'API.
 - Vérification TypeScript et compilation avec `npm run build`.
 
 ### Backend checks
 - Installation des dépendances.
 - Vérification syntaxique des fichiers JavaScript avec `node --check`.
+- Un test unitaire par contrainte d'emploi du temps.
 - Tests de l'API sur une base PostgreSQL temporaire.
+
+### Generation performance
+- Comparaison du temps de génération avec la version précédente : le job échoue en cas de régression.
 
 ### Docker build
 - Construction des images du frontend et du backend.
