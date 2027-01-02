@@ -1,14 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { DndContext, KeyboardSensor, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { AlertTriangle, Download } from 'lucide-react';
+import { AlertTriangle, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { useApi, useReferentiel, useSeances, useVersions } from '@/api/hooks';
 import { SeanceCard, TimetableGrid } from '@/components/TimetableGrid';
 import { Confirm, EmptyState, PageHeader } from '@/components/common';
-import { Badge, Button, Card, Dialog, Menu, Select, Skeleton } from '@/components/ui';
+import { ExportDialog } from '@/components/ExportDialog';
+import { Badge, Button, Card, Dialog, Select, Skeleton } from '@/components/ui';
 import { avertissements, conflit, indisponible, libelleCreneau, volumeRequis, type Candidat } from '@/lib/edt';
-import { exportExcel, exportIcs, exportPdf } from '@/lib/export';
 import { matiereColor, VERSION_LABELS, VERSION_TONE } from '@/lib/constants';
 import { cn } from '@/lib/utils';
 import type { Creneau, Referentiel, Seance } from '@/types';
@@ -55,6 +55,7 @@ export default function Editeur() {
   const api = useApi();
   const [classe, setClasse] = useState<number>();
   const [selected, setSelected] = useState<Seance | null>(null);
+  const [exporter, setExporter] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
 
   if (!ref || !versions || !seances) return <Skeleton className="h-96" />;
@@ -64,9 +65,7 @@ export default function Editeur() {
   if (!classeId) return <EmptyState message="Créez d’abord une classe dans les référentiels" />;
   const editable = version.statut === 'brouillon';
   const warnings = avertissements(seances, ref);
-  const classeNom = ref.classes.find((c) => c.id === classeId)!.nom;
   const deClasse = seances.filter((s) => s.classe_id === classeId);
-  const titre = `Emploi du temps ${classeNom} v${version.numero}`;
   const restantes = ref.matieres
     .map((m) => ({ m, requis: volumeRequis(ref, classeId, m.id), place: deClasse.filter((s) => s.matiere_id === m.id).length }))
     .filter((x) => x.requis > 0);
@@ -101,12 +100,7 @@ export default function Editeur() {
         <Select label="Classe" value={classeId} onChange={(v) => setClasse(Number(v))} options={ref.classes.map((c) => ({ value: c.id, label: `Classe ${c.nom}` }))} />
         <Select label="Comparer à une autre version" placeholder="Comparer à…" value="" onChange={(v) => navigate(`/administration/versions/comparer/${id}/${v}`)}
           options={versions.filter((v) => v.id !== id).map((v) => ({ value: v.id, label: `v${v.numero} · ${v.libelle ?? ''}` }))} />
-        <Menu trigger={<Button variant="outline"><Download size={16} />Exporter</Button>} items={[
-          { label: 'PDF (classe)', onSelect: () => exportPdf(titre, deClasse, ref, 'classe') },
-          { label: 'Excel (classe)', onSelect: () => exportExcel(titre, deClasse, ref, 'classe') },
-          { label: 'ICS (classe)', onSelect: () => exportIcs(titre, deClasse, ref, 'classe') },
-          ...ref.enseignants.map((e) => ({ label: `PDF — ${e.prenom} ${e.nom}`, onSelect: () => exportPdf(`Emploi du temps ${e.nom} v${version.numero}`, seances.filter((s) => s.enseignant_id === e.id), ref, 'enseignant') })),
-        ]} />
+        <Button variant="outline" onClick={() => setExporter(true)}><Printer size={16} />Imprimer ou exporter</Button>
         {editable && (
           <Confirm title="Publier cette version ?" description="La version publiée actuelle sera archivée."
             onConfirm={() => api.mutate({ method: 'post', url: `/versions/${id}/publier`, succes: 'Version publiée' })}
@@ -159,6 +153,7 @@ export default function Editeur() {
         </div>
       </DndContext>
 
+      <ExportDialog key={classeId} open={exporter} onOpenChange={setExporter} refData={ref} seances={seances} classeId={classeId} suffixe={`v${version.numero}`} />
       <Dialog open={!!selected} onOpenChange={() => setSelected(null)} title="Modifier la séance"
         description={selected ? libelleCreneau(ref.creneaux.find((c) => c.id === selected.creneau_id)) : undefined}>
         {selected && (

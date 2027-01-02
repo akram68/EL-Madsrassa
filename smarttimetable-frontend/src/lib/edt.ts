@@ -1,5 +1,6 @@
 // Règles d'emploi du temps, pures et testables. Utilisées par l'éditeur et par le mock.
-// Le vrai backend doit les appliquer lui aussi : le contrôle client n'est qu'un confort.
+// Le backend les applique aussi (server/src/services/regles.js) : le contrôle client n'est qu'un
+// confort. parite.test.js vérifie que les deux restent identiques.
 import type { Creneau, Referentiel, Seance } from '@/types';
 import { JOURS } from './constants';
 
@@ -23,9 +24,12 @@ export function conflit(s: Candidat, seances: Seance[], r: Referentiel): string 
   if (meme.some((x) => x.classe_id === s.classe_id)) return 'Cette classe a déjà un cours sur ce créneau';
   if (meme.some((x) => x.enseignant_id === s.enseignant_id)) return `${nomEns(r, s.enseignant_id)} enseigne déjà sur ce créneau`;
   if (meme.some((x) => x.salle_id === s.salle_id)) return 'La salle est déjà occupée sur ce créneau';
+  if (ens(r, s.enseignant_id)?.actif === false) return `${nomEns(r, s.enseignant_id)} n’est plus en activité`;
+  if (indisponible(r, s.enseignant_id, s.creneau_id)) return `${nomEns(r, s.enseignant_id)} est indisponible sur ce créneau`;
   if (!ens(r, s.enseignant_id)?.matiere_ids.includes(s.matiere_id)) return 'Enseignant non habilité pour cette matière';
   const matiere = r.matieres.find((m) => m.id === s.matiere_id);
   const salle = r.salles.find((x) => x.id === s.salle_id);
+  if (salle?.disponible === false) return `${salle.nom} n’est pas disponible`;
   if (salle?.type !== matiere?.type_salle_requis) return 'Type de salle incompatible avec la matière';
   const classe = r.classes.find((c) => c.id === s.classe_id);
   if (salle?.capacite && classe?.effectif && salle.capacite < classe.effectif) return 'Salle trop petite pour la classe';
@@ -37,7 +41,26 @@ export function conflit(s: Candidat, seances: Seance[], r: Referentiel): string 
 export const indisponible = (r: Referentiel, enseignantId: number, creneauId: number) =>
   r.indisponibilites.some((i) => i.enseignant_id === enseignantId && i.creneau_id === creneauId);
 
-export interface Avertissement { type: 'indisponibilite' | 'apres_midi' | 'service' | 'consecutif'; message: string; bloquant: boolean }
+export interface Avertissement { type: 'indisponibilite' | 'apres_midi' | 'service' | 'consecutif' | 'repartition'; message: string; bloquant: boolean }
+
+/** Contrainte et poids par défaut de chaque préférence. */
+const PREFERENCES = {
+  apres_midi: { code: 'MATIERES_EXIGEANTES_MATIN', poids: 2 },
+  service: { code: 'SERVICE_ENSEIGNANT', poids: 6 },
+  consecutif: { code: 'HEURES_CONSECUTIVES', poids: 4 },
+  repartition: { code: 'REPARTITION_EQUILIBREE', poids: 3 },
+};
+const POIDS_OBLIGATOIRE = 10;
+/** Écart toléré entre le jour le plus chargé et le plus léger d'une classe. */
+const ECART_MAX_JOURS = 2;
+
+/** Poids réglé dans la page Contraintes, 0 si la préférence est désactivée. */
+function poids(r: Referentiel, type: Avertissement['type']) {
+  if (type === 'indisponibilite') return POIDS_OBLIGATOIRE;
+  const c = r.contraintes?.find((x) => x.code === PREFERENCES[type].code);
+  if (!c) return PREFERENCES[type].poids;
+  return c.active ? c.poids : 0;
+}
 
 export function avertissements(seances: Seance[], r: Referentiel): Avertissement[] {
   const out: Avertissement[] = [];
@@ -71,7 +94,14 @@ export function avertissements(seances: Seance[], r: Referentiel): Avertissement
       out.push({ type: 'consecutif', bloquant: false, message: `Plus de 2 h consécutives de ${matiere(m)?.nom} : ${classe(cl)}, ${JOURS[j]}` });
     }
   }
-  return out;
+  const jours = [...new Set(r.creneaux.filter((c) => !c.est_pause).map((c) => c.jour))];
+  for (const id of new Set(seances.map((s) => s.classe_id))) {
+    const heures = jours.map((j) => seances.filter((s) => s.classe_id === id && cr.get(s.creneau_id)!.jour === j).length);
+    const [min, max] = [Math.min(...heures), Math.max(...heures)];
+    if (max - min > ECART_MAX_JOURS)
+      out.push({ type: 'repartition', bloquant: false, message: `Semaine déséquilibrée : ${classe(id)}, de ${min} h à ${max} h par jour` });
+  }
+  return out.filter((a) => poids(r, a.type) > 0);
 }
 
 export function volumesManquants(seances: Seance[], r: Referentiel) {
@@ -87,10 +117,9 @@ export function volumesManquants(seances: Seance[], r: Referentiel) {
 export function score(seances: Seance[], r: Referentiel) {
   const requis = r.classes.reduce((t, c) => t + r.programmes.filter((p) => p.niveau_id === c.niveau_id).reduce((a, p) => a + p.volume_horaire, 0), 0);
   if (!requis) return 0;
-  const poids = { indisponibilite: 5, apres_midi: 1, service: 3, consecutif: 2 };
-  const penalite = avertissements(seances, r).reduce((t, a) => t + poids[a.type], 0);
+  const penalite = avertissements(seances, r).reduce((t, a) => t + poids(r, a.type), 0);
   const placement = (seances.length / requis) * 100;
-  return Math.max(0, Math.round((placement - (penalite / requis) * 30) * 100) / 100);
+  return Math.max(0, Math.round((placement - (penalite / requis) * 15) * 100) / 100);
 }
 
 /** Heuristique gloutonne : matières les plus contraintes d'abord, meilleur créneau à chaque heure. */

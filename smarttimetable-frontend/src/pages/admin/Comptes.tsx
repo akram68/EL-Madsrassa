@@ -1,18 +1,20 @@
 import { useState } from 'react';
 import { KeyRound, Pencil, Plus, Power } from 'lucide-react';
-import { useApi, useReferentiel, useUtilisateurs } from '@/api/hooks';
+import { useApi, useGet, useReferentiel, useUtilisateurs } from '@/api/hooks';
 import { DataTable } from '@/components/DataTable';
 import { Confirm, Form, PageHeader } from '@/components/common';
 import { Badge, Button, Dialog, Select } from '@/components/ui';
 import { compteSchema, identiteSchema } from '@/lib/schemas';
 import { ROLE_LABELS } from '@/lib/constants';
 import { z } from 'zod';
-import type { Utilisateur } from '@/types';
+import type { Eleve, Utilisateur } from '@/types';
 
 /** Gestion de comptes, partagée entre administrateur et administration. */
-export function GestionComptes({ titre, roles }: { titre: string; roles: ('administration' | 'enseignant' | 'eleve')[] }) {
+export function GestionComptes({ titre, roles }: { titre: string; roles: Exclude<Utilisateur['role'], 'administrateur'>[] }) {
   const { data, isLoading } = useUtilisateurs();
   const { data: ref } = useReferentiel();
+  const avecEleves = roles.includes('eleve');
+  const { data: eleves = [] } = useGet<(Eleve & { nom: string; prenom: string })[]>('/eleves', avecEleves);
   const api = useApi<{ mot_de_passe?: string }>();
   const [actif, setActif] = useState('tous');
   const [role, setRole] = useState('tous');
@@ -20,11 +22,23 @@ export function GestionComptes({ titre, roles }: { titre: string; roles: ('admin
   const [temp, setTemp] = useState<string | null>(null);
   const rows = data?.filter((u) => (actif === 'tous' || u.actif === (actif === 'actif')) && (role === 'tous' || u.role === role));
   const creation = edit === 'nouveau';
-  const multi = roles.length > 1;
-  const schema = !creation ? identiteSchema : !multi ? compteSchema : compteSchema
-    .extend({ role: z.enum(['enseignant', 'eleve'], { message: 'Choisissez un rôle' }), classe_id: z.preprocess((v) => v || undefined, z.coerce.number().optional()) })
-    .refine((v) => v.role !== 'eleve' || v.classe_id, { path: ['classe_id'], message: 'Classe obligatoire pour un élève' });
-  const label = multi ? 'Nouveau compte' : 'Nouveau compte administration';
+  const parent = !creation && edit?.role === 'parent';
+  const enfants = z.array(z.coerce.number());
+  const schema = creation
+    ? compteSchema
+      .extend({
+        role: z.string().refine((v) => (roles as string[]).includes(v), 'Choisissez un rôle'),
+        classe_id: z.preprocess((v) => v || undefined, z.coerce.number().optional()),
+        eleve_ids: enfants.optional(),
+      })
+      .refine((v) => v.role !== 'eleve' || v.classe_id, { path: ['classe_id'], message: 'Classe obligatoire pour un élève' })
+      .refine((v) => v.role !== 'parent' || v.eleve_ids?.length, { path: ['eleve_ids'], message: 'Choisissez au moins un enfant' })
+    : parent ? identiteSchema.extend({ eleve_ids: enfants.min(1, 'Choisissez au moins un enfant') }) : identiteSchema;
+  const label = 'Nouveau compte';
+  const champEnfants = {
+    name: 'eleve_ids', label: creation ? 'Enfants (parent uniquement)' : 'Enfants', type: 'multi' as const,
+    options: eleves.map((e) => ({ value: e.id, label: `${e.prenom} ${e.nom} · ${ref?.classes.find((c) => c.id === e.classe_id)?.nom ?? ''}` })),
+  };
   const nouveau = <Button onClick={() => setEdit('nouveau')}><Plus size={16} />{label}</Button>;
 
   return (
@@ -33,7 +47,7 @@ export function GestionComptes({ titre, roles }: { titre: string; roles: ('admin
       <DataTable rows={rows} loading={isLoading} action={nouveau}
         toolbar={<>
           <Select label="Filtre actif" value={actif} onChange={setActif} options={[{ value: 'tous', label: 'Tous les statuts' }, { value: 'actif', label: 'Actifs' }, { value: 'inactif', label: 'Inactifs' }]} />
-          {multi && <Select label="Filtre rôle" value={role} onChange={setRole} options={[{ value: 'tous', label: 'Tous les rôles' }, ...roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }))]} />}
+          <Select label="Filtre rôle" value={role} onChange={setRole} options={[{ value: 'tous', label: 'Tous les rôles' }, ...roles.map((r) => ({ value: r, label: ROLE_LABELS[r] }))]} />
         </>}
         columns={[
           { header: 'Nom', value: (u) => u.nom }, { header: 'Prénom', value: (u) => u.prenom }, { header: 'Email', value: (u) => u.email },
@@ -56,10 +70,9 @@ export function GestionComptes({ titre, roles }: { titre: string; roles: ('admin
           fields={[
             { name: 'nom', label: 'Nom' }, { name: 'prenom', label: 'Prénom' }, { name: 'email', label: 'Email', type: 'email' },
             ...(creation ? [{ name: 'mot_de_passe', label: 'Mot de passe temporaire', type: 'password' as const }] : []),
-            ...(creation && multi ? [
-              { name: 'role', label: 'Rôle', type: 'select' as const, options: roles.map((r) => ({ value: r, label: ROLE_LABELS[r] })) },
-              { name: 'classe_id', label: 'Classe (élève uniquement)', type: 'select' as const, options: ref?.classes.map((c) => ({ value: c.id, label: c.nom })) ?? [] },
-            ] : []),
+            ...(creation ? [{ name: 'role', label: 'Rôle', type: 'select' as const, options: roles.map((r) => ({ value: r, label: ROLE_LABELS[r] })) }] : []),
+            ...(creation && avecEleves ? [{ name: 'classe_id', label: 'Classe (élève uniquement)', type: 'select' as const, options: ref?.classes.map((c) => ({ value: c.id, label: c.nom })) ?? [] }] : []),
+            ...((creation && avecEleves) || parent ? [champEnfants] : []),
           ]}
           onSubmit={async (v) => {
             await api.mutateAsync(creation
@@ -76,5 +89,5 @@ export function GestionComptes({ titre, roles }: { titre: string; roles: ('admin
 }
 
 export default function Comptes() {
-  return <GestionComptes titre="Comptes administration" roles={['administration']} />;
+  return <GestionComptes titre="Comptes administration et direction" roles={['administration', 'direction']} />;
 }

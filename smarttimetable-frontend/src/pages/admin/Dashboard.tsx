@@ -17,8 +17,8 @@ export default function AdminDashboard() {
     <>
       <PageHeader title="Tableau de bord" />
       <div className="mb-4 grid gap-4 sm:grid-cols-3">
-        <Kpi label="Comptes administration" value={users.length} />
-        <Kpi label="Comptes administration actifs" value={users.filter((u) => u.actif).length} />
+        <Kpi label="Comptes de gestion" value={users.length} />
+        <Kpi label="Comptes de gestion actifs" value={users.filter((u) => u.actif).length} />
         <Kpi label="Connexions sur 7 jours" value={jours.reduce((t, j) => t + j.connexions, 0)} />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">

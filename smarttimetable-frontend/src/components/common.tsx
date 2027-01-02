@@ -70,7 +70,7 @@ export function Form({ fields, schema, defaults, onSubmit, submitLabel = 'Enregi
               )} />
             ) : f.type === 'multi' ? (
               <Controller control={control} name={f.name} render={({ field }) => (
-                <div id={id} className="flex flex-wrap gap-3">
+                <div id={id} className="flex max-h-40 flex-wrap gap-3 overflow-y-auto">
                   {f.options?.map((o) => (
                     <label key={o.value} className="flex items-center gap-1.5 text-sm">
                       <input type="checkbox" checked={field.value.includes(o.value)}

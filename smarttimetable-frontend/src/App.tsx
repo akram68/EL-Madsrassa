@@ -19,6 +19,7 @@ const Editeur = lazy(() => import('@/pages/administration/Editeur'));
 const Comparer = lazy(() => import('@/pages/administration/Comparer'));
 const Remplacements = lazy(() => import('@/pages/administration/Remplacements'));
 const Utilisateurs = lazy(() => import('@/pages/administration/Utilisateurs'));
+const Contraintes = lazy(() => import('@/pages/administration/Contraintes'));
 const Statistiques = lazy(() => import('@/pages/administration/Statistiques'));
 const ens = () => import('@/pages/enseignant');
 const EnsEdt = lazy(() => ens().then((m) => ({ default: m.EmploiDuTemps })));
@@ -26,6 +27,7 @@ const Indispos = lazy(() => ens().then((m) => ({ default: m.Indisponibilites }))
 const Absences = lazy(() => ens().then((m) => ({ default: m.Absences })));
 const EnsRempl = lazy(() => ens().then((m) => ({ default: m.MesRemplacements })));
 const EleveEdt = lazy(() => import('@/pages/eleve'));
+const ParentEdt = lazy(() => import('@/pages/parent'));
 
 export default function App() {
   const token = useAuth((s) => s.token);
@@ -47,14 +49,14 @@ export default function App() {
         <Route element={<PrivateRoute />}>
           <Route element={<Layout />}>
             <Route path="/" element={<RootRedirect />} />
-            <Route path="admin" element={<RoleRoute role="administrateur" />}>
+            <Route path="admin" element={<RoleRoute roles={['administrateur']} />}>
               <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<AdminDashboard />} />
               <Route path="administrations" element={<Comptes />} />
               <Route path="audit" element={<Audit />} />
               <Route path="profil" element={<Profil />} />
             </Route>
-            <Route path="administration" element={<RoleRoute role="administration" />}>
+            <Route path="administration" element={<RoleRoute roles={['administration', 'direction']} />}>
               <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<Dashboard />} />
               {['niveaux', 'classes', 'matieres', 'programmes', 'enseignants', 'salles', 'creneaux', 'eleves'].map((t) => (
@@ -65,10 +67,11 @@ export default function App() {
               <Route path="emploi-du-temps/:versionId" element={<Editeur />} />
               <Route path="remplacements" element={<Remplacements />} />
               <Route path="utilisateurs" element={<Utilisateurs />} />
+              <Route path="contraintes" element={<Contraintes />} />
               <Route path="statistiques" element={<Statistiques />} />
               <Route path="profil" element={<Profil />} />
             </Route>
-            <Route path="enseignant" element={<RoleRoute role="enseignant" />}>
+            <Route path="enseignant" element={<RoleRoute roles={['enseignant']} />}>
               <Route index element={<Navigate to="emploi-du-temps" replace />} />
               <Route path="emploi-du-temps" element={<EnsEdt />} />
               <Route path="indisponibilites" element={<Indispos />} />
@@ -76,9 +79,14 @@ export default function App() {
               <Route path="remplacements" element={<EnsRempl />} />
               <Route path="profil" element={<Profil />} />
             </Route>
-            <Route path="eleve" element={<RoleRoute role="eleve" />}>
+            <Route path="eleve" element={<RoleRoute roles={['eleve']} />}>
               <Route index element={<Navigate to="emploi-du-temps" replace />} />
               <Route path="emploi-du-temps" element={<EleveEdt />} />
+              <Route path="profil" element={<Profil />} />
+            </Route>
+            <Route path="parent" element={<RoleRoute roles={['parent']} />}>
+              <Route index element={<Navigate to="emploi-du-temps" replace />} />
+              <Route path="emploi-du-temps" element={<ParentEdt />} />
               <Route path="profil" element={<Profil />} />
             </Route>
           </Route>

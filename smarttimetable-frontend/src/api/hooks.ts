@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, messageErreur } from './client';
 import type {
-  EntreeAudit, Notification, Referentiel, Remplacement, Seance, Utilisateur, Version,
+  Enfant, EntreeAudit, Notification, Referentiel, Remplacement, Seance, Utilisateur, Version,
 } from '@/types';
 
 export function useGet<T>(url: string, enabled = true) {
@@ -15,7 +15,9 @@ export const useVersions = () => useGet<Version[]>('/versions');
 export const useSeances = (versionId?: number | string) =>
   useGet<Seance[]>(`/versions/${versionId}/seances`, !!versionId);
 /** Séances de la version publiée, filtrées côté serveur selon le rôle. */
-export const useMesSeances = () => useGet<{ version: Version | null; seances: Seance[] }>('/me/emploi-du-temps');
+export const useMesSeances = (eleveId?: number) =>
+  useGet<{ version: Version | null; seances: Seance[] }>(`/me/emploi-du-temps${eleveId ? `?eleve_id=${eleveId}` : ''}`);
+export const useEnfants = () => useGet<Enfant[]>('/me/enfants');
 export interface RemplacementDetail extends Remplacement {
   seance: Seance;
 }
