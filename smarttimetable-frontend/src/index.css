@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 210 40% 98%; /* #F8FAFC */
+  --card: 0 0% 100%;
+  --fg: 222 47% 11%;
+  --muted: 215 16% 47%;
+  --subtle: 210 40% 95%;
+  --line: 214 32% 89%;
+  --primary: 234 72% 55%;
+}
+.dark {
+  --bg: 222 47% 7%;
+  --card: 222 40% 11%;
+  --fg: 210 40% 96%;
+  --muted: 215 20% 65%;
+  --subtle: 217 33% 17%;
+  --line: 217 30% 22%;
+  --primary: 231 90% 70%;
+}
+body { @apply bg-bg text-fg antialiased; }
+* { @apply border-line; }
+:focus-visible { @apply outline outline-2 outline-offset-2 outline-primary; }
